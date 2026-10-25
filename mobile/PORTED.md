@@ -96,6 +96,20 @@ Scope for v1 is player-facing only — `/admin/*` and `/venue/*` stay on the web
 | Calendar | app/calendar/page.tsx, components/CalendarSheet.tsx | abc1234 | drifted — 3 commits behind |
 -->
 
+## v1 store scope (2026-10-25)
+
+`lib/launch-scope.ts` (shared with the web) switches off pitch booking,
+friendlies, Fill In, team/venue-hosted events and venue accounts for the first
+store release (`docs/LAUNCH_PLAN.md`). The phone reads it to leave out: Post a
+Match and Book a Pitch on Home's quick-nav; Matches and Fill In in the feed
+(the type dropdown goes, only Uniter-hosted events list); the Calendar's
+Friendlies / Your posts / Ringer / Pitch bookings chips; Turn into Match Post;
+the ringer panel on a match; Enter on a non-Uniter event; the account-type
+choice at sign-up. `/book` and `/post-match` render `SwitchedOff` if reached;
+`venue.tsx` no longer links to the (also switched-off) web portal. Hidden,
+not greyed — the one exception to the house rule, since stores reject
+unfinished features.
+
 ## Phase 3 status (started 2026-09-29)
 
 `@stripe/stripe-react-native` is installed, `StripeProvider` wraps the app in
