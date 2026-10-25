@@ -52,6 +52,7 @@ import { PlayerSheet } from '~/components/player-sheet';
 import { FixtureDetailSheet } from '~/components/fixture-detail-sheet';
 import { TeamStatsPanel } from '~/components/team-stats';
 import { CaptainActionMenu } from '~/components/captain-action-menu';
+import { isOn } from '@/lib/launch-scope';
 
 type Team = {
   id: string;
@@ -228,11 +229,13 @@ export default function MyTeam() {
             <View style={[styles.card, styles.emptyCard]}>
               <Text style={styles.emptyTitle}>No confirmed fixtures yet</Text>
               <Text style={styles.emptyBody}>
-                {isCaptain
-                  ? 'Post a match or enter a tournament from Home to get one in the diary.'
-                  : 'Games your captain commits to will appear here.'}
+                {!isCaptain
+                  ? 'Games your captain commits to will appear here.'
+                  : isOn('friendlies')
+                    ? 'Post a match or enter a tournament from Home to get one in the diary.'
+                    : "Enter one of Uniter's events from Home to get one in the diary."}
               </Text>
-              {isCaptain && (
+              {isCaptain && isOn('friendlies') && (
                 <Pressable onPress={() => router.push('/post-match')} style={styles.smallPrimary}>
                   <Text style={styles.actionPrimaryText}>Post a Match</Text>
                 </Pressable>

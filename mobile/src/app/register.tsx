@@ -35,11 +35,14 @@ import {
 import { fonts, radius } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { AccountTypeCards, PlayerDetailsFields, VenueNextStepsNote } from '~/components/registration-fields';
+import { isOn } from '@/lib/launch-scope';
 
 export default function Register() {
   const theme = useTheme();
   const styles = makeStyles(theme);
-  const [accountType, setAccountType] = useState<AccountType | null>(null);
+  // Without venue accounts (lib/launch-scope.ts) there is only one kind of
+  // account, so the choice isn't asked.
+  const [accountType, setAccountType] = useState<AccountType | null>(isOn('venues') ? null : 'player');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -91,7 +94,7 @@ export default function Register() {
         </Pressable>
         <Text style={styles.heading}>Create an account</Text>
 
-        <AccountTypeCards value={accountType} onChange={setAccountType} />
+        {isOn('venues') && <AccountTypeCards value={accountType} onChange={setAccountType} />}
 
         {accountType && (
           <>

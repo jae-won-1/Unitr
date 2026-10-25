@@ -41,6 +41,7 @@ import { FixtureDetailSheet } from '~/components/fixture-detail-sheet';
 import { CalendarSheet } from '~/components/calendar-sheet';
 import { useIsDark, useTheme } from '~/use-theme';
 import { TopActions } from '~/components/top-actions';
+import { isOn } from '@/lib/launch-scope';
 
 // "2026-10-04" → "Sun 4 Oct", for the pill once a date is picked.
 function fmtDayLabel(key: string): string {
@@ -50,14 +51,25 @@ function fmtDayLabel(key: string): string {
 
 type Filter = 'all' | EntryKind;
 
-const FILTERS: { key: Filter; label: string }[] = [
+// A kind whose feature this build switches off (lib/launch-scope.ts) loses its
+// chip, as on the web. Older entries of that kind still list under All.
+const FILTER_ON: Record<Filter, boolean> = {
+  all: true,
+  friendly: isOn('friendlies'),
+  tournament: true,
+  my_post: isOn('friendlies'),
+  ringer: isOn('ringers'),
+  booking: isOn('pitchBooking'),
+};
+
+const FILTERS = ([
   { key: 'all', label: 'All' },
   { key: 'friendly', label: 'Friendlies' },
   { key: 'tournament', label: 'Tournaments' },
   { key: 'my_post', label: 'Your posts' },
   { key: 'ringer', label: 'Ringer' },
   { key: 'booking', label: 'Pitch bookings' },
-];
+] as { key: Filter; label: string }[]).filter((f) => FILTER_ON[f.key]);
 
 // Mirrors the web app's FilterMenu: a dropdown, not a chip row. The trigger is
 // white while the filter is "All" and fills with accent green once a filter is

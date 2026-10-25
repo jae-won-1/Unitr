@@ -39,6 +39,8 @@ import type { DateOption } from '@/lib/availability-poll';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { DatePicker, TimePicker } from '~/components/date-time-pickers';
+import { SwitchedOff } from '~/components/switched-off';
+import { isOn } from '@/lib/launch-scope';
 
 type Pitch = { id: string; name: string; address: string | null; price_per_hour: number; formats: string[] };
 
@@ -50,7 +52,12 @@ const MAX_PITCHES = 3;
 const dayNameOf = (iso: string) => DAY_NAMES[new Date(iso + 'T12:00:00').getDay()];
 const perTeam = (pricePounds: number) => fmtFee(Math.round((pricePounds / 2) * (1 + UNITER_FEE_RATE) * 100));
 
-export default function PostMatch() {
+// Switched off in this build (lib/launch-scope.ts).
+export default function PostMatchScreen() {
+  return isOn('friendlies') ? <PostMatch /> : <SwitchedOff feature="friendlies" />;
+}
+
+function PostMatch() {
   const theme = useTheme();
   const styles = makeStyles(theme);
   const { user } = useAuth();

@@ -23,12 +23,15 @@ import {
 import { fonts, radius } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { AccountTypeCards, PlayerDetailsFields, VenueNextStepsNote } from '~/components/registration-fields';
+import { isOn } from '@/lib/launch-scope';
 
 export default function Welcome() {
   const theme = useTheme();
   const styles = makeStyles(theme);
   const { user, signOut } = useAuth();
-  const [accountType, setAccountType] = useState<AccountType | null>(null);
+  // Without venue accounts (lib/launch-scope.ts) there is only one kind of
+  // account, so the choice isn't asked.
+  const [accountType, setAccountType] = useState<AccountType | null>(isOn('venues') ? null : 'player');
   const [fullName, setFullName] = useState('');
   const [details, setDetails] = useState<PlayerDetails>(EMPTY_PLAYER_DETAILS);
   const [busy, setBusy] = useState(false);
@@ -58,7 +61,7 @@ export default function Welcome() {
         You&apos;re signed in{user?.email ? ` as ${user.email}` : ''}. A few questions before you start.
       </Text>
 
-      <AccountTypeCards value={accountType} onChange={setAccountType} />
+      {isOn('venues') && <AccountTypeCards value={accountType} onChange={setAccountType} />}
       {accountType && (
         <>
           <View style={{ gap: 6 }}>

@@ -5,11 +5,14 @@
 //
 // Book a Pitch is open to everyone, as on the web; Post a Match is live for
 // captains and co-captains. Tapping a greyed slot says why rather than doing
-// nothing.
+// nothing. A slot whose feature this build switches off (lib/launch-scope.ts)
+// is left out for everyone — the stores reject features that don't work.
 
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
+
+import { isOn } from '@/lib/launch-scope';
 
 import { fonts } from '~/theme';
 import { useTheme } from '~/use-theme';
@@ -26,15 +29,18 @@ export function QuickNav({ role }: { role: string }) {
   const theme = useTheme();
   const styles = makeStyles(theme);
 
-  const items: Item[] = [
+  const postMatch: Item =
     role === 'captain'
       ? { label: 'Post a Match', icon: 'football-outline', href: '/post-match' }
       : {
           label: 'Post a Match',
           icon: 'football-outline',
           reason: role === 'new_user' ? 'Join or register a team first.' : 'Only your captain can post a match.',
-        },
-    { label: 'Book a Pitch', icon: 'tablet-landscape-outline', href: '/book' },
+        };
+  const bookPitch: Item = { label: 'Book a Pitch', icon: 'tablet-landscape-outline', href: '/book' };
+  const items: Item[] = [
+    ...(isOn('friendlies') ? [postMatch] : []),
+    ...(isOn('pitchBooking') ? [bookPitch] : []),
     { label: 'Transfer Market', icon: 'swap-horizontal', href: '/transfer' },
     { label: 'Stats', icon: 'stats-chart', href: '/profile' },
   ];

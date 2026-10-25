@@ -10,6 +10,7 @@ import { Pressable, StyleSheet, Text, View, Linking } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { useAuth } from '@/contexts/AuthContext';
+import { isOn, OFF_REASON } from '@/lib/launch-scope';
 import { fonts, radius } from '~/theme';
 import { useTheme } from '~/use-theme';
 
@@ -24,16 +25,24 @@ export default function Venue() {
     <View style={styles.wrap}>
       <Ionicons name="business-outline" size={40} color={theme.textSecondary} />
       <Text style={styles.title}>Venue account</Text>
-      <Text style={styles.body}>
-        Bookings, pitches, customers and payouts are on the web app for now. The venue portal
-        is not part of this first mobile release.
-      </Text>
+      {isOn('venues') ? (
+        <>
+          <Text style={styles.body}>
+            Bookings, pitches, customers and payouts are on the web app for now. The venue portal
+            is not part of this first mobile release.
+          </Text>
 
-      <Pressable
-        style={({ pressed }) => [styles.button, pressed && { opacity: 0.8 }]}
-        onPress={() => Linking.openURL(PORTAL)}>
-        <Text style={styles.buttonText}>Open the venue portal</Text>
-      </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.button, pressed && { opacity: 0.8 }]}
+            onPress={() => Linking.openURL(PORTAL)}>
+            <Text style={styles.buttonText}>Open the venue portal</Text>
+          </Pressable>
+        </>
+      ) : (
+        // The web portal is switched off too (lib/launch-scope.ts), so there
+        // is nowhere to send them.
+        <Text style={styles.body}>{OFF_REASON.venues}</Text>
+      )}
 
       <Pressable onPress={() => signOut('/')}>
         <Text style={styles.signOut}>Sign out</Text>

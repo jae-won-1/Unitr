@@ -27,6 +27,8 @@ import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { DatePicker, TimePicker } from '~/components/date-time-pickers';
 import { BookPitchSheet, type BookingTeam } from '~/components/book-pitch-sheet';
+import { SwitchedOff } from '~/components/switched-off';
+import { isOn } from '@/lib/launch-scope';
 
 type Pitch = {
   id: string;
@@ -46,7 +48,12 @@ const isoLocal = (d: Date) =>
 const fmtDay = (iso: string) =>
   new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
-export default function BookPitch() {
+// Switched off in this build (lib/launch-scope.ts).
+export default function BookPitchScreen() {
+  return isOn('pitchBooking') ? <BookPitch /> : <SwitchedOff feature="pitchBooking" />;
+}
+
+function BookPitch() {
   const theme = useTheme();
   const styles = makeStyles(theme);
   const { user } = useAuth();

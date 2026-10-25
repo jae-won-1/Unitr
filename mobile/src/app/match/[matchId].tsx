@@ -45,6 +45,7 @@ import { AvailabilityButtons } from '~/components/availability-buttons';
 import { PitchBoard } from '~/components/pitch-board';
 import { MatchTasks } from '~/components/match-tasks';
 import { RingerRequestPanel } from '~/components/ringer-request-panel';
+import { isOn } from '@/lib/launch-scope';
 import { initialsOf } from '~/components/chat';
 
 type PitchInfo = { id?: string; name: string; address?: string; price: number; format?: string };
@@ -484,7 +485,7 @@ export default function ManageMatch() {
               ) : null}
               {!!saveNote && <Text style={styles.small}>{saveNote}</Text>}
 
-              {isCaptain && myTeamId && user && <RingerRequestPanel matchId={match.id} teamId={myTeamId} userId={user.id} />}
+              {isCaptain && myTeamId && user && isOn('ringers') && <RingerRequestPanel matchId={match.id} teamId={myTeamId} userId={user.id} />}
             </>
           ) : (
             <>

@@ -61,16 +61,28 @@ import {
 } from '@/lib/gender';
 import { defaultGenderFilter, useViewerGender } from '@/lib/viewer-gender';
 import { GenderBadge, GenderFilterChips } from '~/components/gender-controls';
+import { isOn } from '@/lib/launch-scope';
 
 type Tab = 'all' | 'matches' | 'tournaments' | 'ringer';
 
-// Mirrors GAME_TYPES in components/GameFeed.tsx.
-const GAME_TYPES: { key: Tab; label: string }[] = [
+// Mirrors GAME_TYPES in components/GameFeed.tsx: a type this build switches
+// off (lib/launch-scope.ts) isn't offered at all.
+const TYPE_ON: Record<Tab, boolean> = {
+  all: true,
+  matches: isOn('friendlies'),
+  tournaments: true,
+  ringer: isOn('ringers'),
+};
+
+const GAME_TYPES = ([
   { key: 'all', label: 'All games' },
   { key: 'matches', label: 'Matches' },
   { key: 'tournaments', label: 'Tournaments' },
   { key: 'ringer', label: 'Fill In' },
-];
+] as { key: Tab; label: string }[]).filter((t) => TYPE_ON[t.key]);
+
+/** Only one kind of game left — the type dropdown has nothing to do. */
+const SINGLE_GAME_TYPE = GAME_TYPES.length <= 2;
 
 const money = (pence: number) => `£${(pence / 100).toFixed(2).replace(/\.00$/, '')}`;
 
@@ -202,9 +214,9 @@ export function GameFeed({
   );
 
   const loading = postsLoading || tourLoading || ringerLoading;
-  const showMatches = tab === 'all' || tab === 'matches';
+  const showMatches = TYPE_ON.matches && (tab === 'all' || tab === 'matches');
   const showTournaments = tab === 'all' || tab === 'tournaments';
-  const showRingers = tab === 'all' || tab === 'ringer';
+  const showRingers = TYPE_ON.ringer && (tab === 'all' || tab === 'ringer');
   const current = GAME_TYPES.find((t) => t.key === tab) ?? GAME_TYPES[0];
 
   const onDay = <T,>(items: T[], getDate: (item: T) => string) =>
@@ -240,10 +252,12 @@ export function GameFeed({
   return (
     <View style={styles.wrap}>
       {/* Game-type dropdown, the same control the web feed uses. */}
-      <Pressable onPress={() => setMenuOpen(true)} style={styles.typeTrigger}>
-        <Text style={styles.typeTriggerText}>{current.label}</Text>
-        <Ionicons name="chevron-down" size={14} color={theme.textPrimary} />
-      </Pressable>
+      {!SINGLE_GAME_TYPE && (
+        <Pressable onPress={() => setMenuOpen(true)} style={styles.typeTrigger}>
+          <Text style={styles.typeTriggerText}>{current.label}</Text>
+          <Ionicons name="chevron-down" size={14} color={theme.textPrimary} />
+        </Pressable>
+      )}
 
       <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
         <Pressable style={styles.scrim} onPress={() => setMenuOpen(false)}>
@@ -288,7 +302,9 @@ export function GameFeed({
           <Text style={styles.muted}>
             {dateKey || hiddenByGender
               ? 'Try another date, or pick All to see everything.'
-              : 'Games other teams post will show up here. Check back, or post one of your own.'}
+              : SINGLE_GAME_TYPE
+                ? "Uniter's tournaments and leagues show up here as soon as they're announced."
+                : 'Games other teams post will show up here. Check back, or post one of your own.'}
           </Text>
         </View>
       )}

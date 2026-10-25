@@ -25,6 +25,7 @@ import { loadLeadership } from '@/lib/team-leadership';
 import { fmtKickoff, isKickoffPast } from '@/lib/match-dates';
 import { fmtFee } from '@/lib/joining-fee';
 import type { Tournament as FeedTournament } from '@/lib/game-feed';
+import { canEnterEvent, isUniterEvent } from '@/lib/launch-scope';
 import { genderCategoryLabel, rowCategory, wrongCategoryReason, type GenderCategory } from '@/lib/gender';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
@@ -189,7 +190,10 @@ export default function TournamentPage() {
   // Only a team of the event's own category can enter (lib/gender.ts) — the
   // database refuses the rest, so the button is greyed with the reason.
   const wrongCategory = !!myTeamCategory && myTeamCategory !== category;
-  const couldEnter = canManage && !!myTeamId && !entered && !full && event.status !== 'cancelled' && !started;
+  // This build enters Uniter's own events only (lib/launch-scope.ts); the
+  // server refuses the rest, so the button isn't offered.
+  const couldEnter = canManage && !!myTeamId && !entered && !full && event.status !== 'cancelled' && !started
+    && canEnterEvent(event);
   const canEnter = couldEnter && !wrongCategory;
   const standings = fixtures.some((f) => f.status === 'played') ? computeStandings(teams, fixtures) : [];
 
@@ -211,6 +215,7 @@ export default function TournamentPage() {
     joinedTeamIds: teams.map((t) => t.team_id),
     inviteDiscountPence: discount,
     genderCategory: category,
+    uniterHosted: isUniterEvent(event),
   };
 
   return (
