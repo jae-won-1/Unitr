@@ -3,13 +3,14 @@
 // offer. lib/delete-account.ts holds the rule and the call; this is the
 // button and the two-step confirmation.
 //
-// A captain sees it greyed with the reason (hand the team to a co-captain
-// first), per the house convention, so the way out is visible.
+// A captain with a squad sees it greyed with the reason (hand the team to a
+// co-captain first), per the house convention, so the way out is visible. A
+// captain alone in their team is told the team closes too.
 
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { accountDeletionBlock, deleteOwnAccount } from '@/lib/delete-account';
+import { accountDeletionCheck, deleteOwnAccount, type DeletionCheck } from '@/lib/delete-account';
 import { hardNavigate } from '@/lib/hard-navigate';
 import { fonts } from '~/theme';
 import { useTheme } from '~/use-theme';
@@ -22,12 +23,13 @@ const WARNING =
 export function DeleteAccountButton({ userId }: { userId: string }) {
   const theme = useTheme();
   const styles = makeStyles(theme);
-  const [block, setBlock] = useState<string | null | undefined>(undefined);
+  const [check, setCheck] = useState<DeletionCheck | undefined>(undefined);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void accountDeletionBlock(userId).then(setBlock);
+    void accountDeletionCheck(userId).then(setCheck);
   }, [userId]);
+  const block = check === undefined ? undefined : check.block;
 
   const run = async () => {
     setBusy(true);
@@ -40,8 +42,12 @@ export function DeleteAccountButton({ userId }: { userId: string }) {
     hardNavigate('/sign-in');
   };
 
+  const teamNote = check?.closesTeam
+    ? `\n\nNobody else is in ${check.closesTeam.name}, so the team closes too. Any credit left in it is lost.`
+    : '';
+
   const ask = () =>
-    Alert.alert('Delete your account?', WARNING, [
+    Alert.alert('Delete your account?', WARNING + teamNote, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete account', style: 'destructive', onPress: () => void run() },
     ]);
