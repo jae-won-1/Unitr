@@ -39,6 +39,8 @@ import {
   type CoCaptainRow,
 } from '@/lib/team-leadership';
 import { TEAM_FORMATS, TEAM_LEVELS, loadTeamDetails, saveTeamDetails, teamFormats } from '@/lib/team-options';
+import { handOverTeam } from '@/lib/hand-over-team';
+import { hardNavigate } from '@/lib/hard-navigate';
 import { rowCategory, type GenderCategory } from '@/lib/gender';
 import { GenderCategoryPicker } from '~/components/gender-controls';
 import { fonts, radius, cardShadow } from '~/theme';
@@ -368,6 +370,32 @@ function CoCaptains({ teamId, styles, theme }: { teamId: string; styles: Styles;
     setRows((prev) => (prev ?? []).map((r) => (r.playerId === row.playerId ? { ...r, isCoCaptain: !r.isCoCaptain } : r)));
   };
 
+  // Handing the whole team to a co-captain (lib/hand-over-team.ts) — how a
+  // captain leaves, or deletes their account. The captain stays as a player.
+  const handOver = (row: CoCaptainRow) =>
+    Alert.alert(
+      `Make ${row.name} captain?`,
+      'They take over the team, its credit and its fixtures, and appoint the co-captains from now on. You stay in the squad as a player. Only they can hand it back.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Make captain',
+          onPress: async () => {
+            setBusyId(row.playerId);
+            setError(null);
+            const res = await handOverTeam(teamId, row.playerId);
+            if ('error' in res) {
+              setBusyId(null);
+              setError(res.error);
+              return;
+            }
+            // Role and team belong to a captaincy this person no longer holds.
+            hardNavigate('/my-team');
+          },
+        },
+      ],
+    );
+
   return (
     <View style={styles.card}>
       <Text style={styles.cardTitle}>Co-captains</Text>
@@ -385,6 +413,11 @@ function CoCaptains({ teamId, styles, theme }: { teamId: string; styles: Styles;
         rows.map((r, i) => (
           <View key={r.playerId} style={[styles.switchRow, i > 0 && styles.divider]}>
             <Text style={styles.switchLabel} numberOfLines={1}>{r.name}</Text>
+            {r.isCoCaptain && busyId !== r.playerId && (
+              <Pressable onPress={() => handOver(r)} hitSlop={6} style={styles.handOver}>
+                <Text style={styles.handOverText}>Make captain</Text>
+              </Pressable>
+            )}
             {busyId === r.playerId ? (
               <ActivityIndicator color={theme.accent} />
             ) : (
@@ -525,6 +558,15 @@ const makeStyles = (theme: ReturnType<typeof useTheme>) =>
     textBtnText: { color: theme.textSecondary, fontFamily: fonts.semibold, fontSize: 13 },
     linkBox: { backgroundColor: theme.background, borderWidth: 1, borderColor: theme.border, borderRadius: radius.btn, padding: 12 },
     linkText: { color: theme.textPrimary, fontFamily: fonts.medium, fontSize: 13 },
+    handOver: {
+      borderWidth: 1,
+      borderColor: theme.accent,
+      borderRadius: 999,
+      paddingVertical: 5,
+      paddingHorizontal: 10,
+      marginRight: 10,
+    },
+    handOverText: { color: theme.accentInk, fontFamily: fonts.bold, fontSize: 12 },
     switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 },
     divider: { borderTopWidth: 1, borderTopColor: theme.border },
     switchLabel: { flex: 1, color: theme.textPrimary, fontFamily: fonts.medium, fontSize: 14 },

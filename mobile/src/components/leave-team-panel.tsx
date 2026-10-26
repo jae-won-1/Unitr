@@ -62,7 +62,7 @@ export default function LeaveTeamPanel({
         <View style={[styles.button, styles.buttonDisabled]}>
           <Text style={styles.buttonDisabledText}>Leave team</Text>
         </View>
-        <Text style={styles.hint}>You captain {teamName}, so you can&apos;t leave it.</Text>
+        <Text style={styles.hint}>You captain {teamName}. Hand it to a co-captain in Team Settings to leave.</Text>
       </View>
     );
   }

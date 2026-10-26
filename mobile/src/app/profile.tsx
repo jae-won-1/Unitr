@@ -52,6 +52,7 @@ import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { EditProfileSheet } from '~/components/edit-profile-sheet';
 import { PlayerSheet } from '~/components/player-sheet';
+import { DeleteAccountButton } from '~/components/delete-account-button';
 
 type Friend = { id: string; name: string; position: string | null };
 
@@ -280,6 +281,8 @@ export default function ProfileScreen() {
         <Ionicons name="log-out-outline" size={17} color={theme.textSecondary} />
         <Text style={styles.signOutText}>Sign out</Text>
       </Pressable>
+
+      <DeleteAccountButton userId={user.id} />
 
       <PlayerSheet playerId={viewing} viewerId={user.id} onClose={() => setViewing(null)} />
 
