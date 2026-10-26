@@ -34,6 +34,7 @@ import { useStripe } from '@stripe/stripe-react-native';
 
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
+import { loadOwnCard } from '@/lib/own-card';
 import { authedPost } from '@/lib/authed-fetch';
 import { persistSavedCard } from '@/lib/save-card';
 import { STRIPE_TEST_MODE } from '@/lib/stripe-mode';
@@ -315,12 +316,8 @@ function PaymentMethod({
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const { data } = await supabase
-      .from('profiles')
-      .select('stripe_payment_method_id, card_brand, card_last4')
-      .eq('id', userId)
-      .maybeSingle();
-    setCard(data?.stripe_payment_method_id ? { brand: data.card_brand, last4: data.card_last4 } : null);
+    const own = await loadOwnCard(userId);
+    setCard(own?.paymentMethodId ? { brand: own.brand, last4: own.last4 } : null);
   }, [userId]);
 
   useEffect(() => {

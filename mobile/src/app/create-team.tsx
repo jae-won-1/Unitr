@@ -42,7 +42,7 @@ export default function CreateTeam() {
     if (!user) return;
     void supabase
       .from('profiles')
-      .select('*')
+      .select('gender')
       .eq('id', user.id)
       .maybeSingle()
       .then(({ data }) => setGenderCategory((prev) => prev ?? categoryForGender(data?.gender)));

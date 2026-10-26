@@ -27,6 +27,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useStripe } from '@stripe/stripe-react-native';
 
 import { supabase } from '@/lib/supabase';
+import { loadOwnCard } from '@/lib/own-card';
 import { authedPost } from '@/lib/authed-fetch';
 import { waitForCredit } from '@/lib/credit-sync';
 import { fmtFee } from '@/lib/joining-fee';
@@ -111,16 +112,9 @@ export function BookPitchSheet({
     // Never in Stripe test mode: the saved card is a live one a test key can't
     // charge (lib/stripe-mode.ts).
     if (STRIPE_TEST_MODE) return;
-    void supabase
-      .from('profiles')
-      .select('stripe_customer_id, stripe_payment_method_id, card_brand, card_last4')
-      .eq('id', userId)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data?.stripe_customer_id && data?.stripe_payment_method_id) {
-          setSavedCard({ brand: (data.card_brand as string | null) ?? null, last4: (data.card_last4 as string | null) ?? null });
-        }
-      });
+    void loadOwnCard(userId).then((own) => {
+      if (own?.customerId && own.paymentMethodId) setSavedCard({ brand: own.brand, last4: own.last4 });
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [team?.id, userId]);
 

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-import { supabase } from '@/lib/supabase';
+import { loadOwnCard } from '@/lib/own-card';
 import { saveCardFromIntent } from '@/lib/save-card';
 import { STRIPE_TEST_MODE } from '@/lib/stripe-mode';
 
@@ -39,14 +39,9 @@ export function useSaveCardChoice(userId: string | undefined) {
       return;
     }
     let live = true;
-    void supabase
-      .from('profiles')
-      .select('stripe_customer_id, stripe_payment_method_id')
-      .eq('id', userId)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (live) setHasSavedCard(Boolean(data?.stripe_customer_id && data?.stripe_payment_method_id));
-      });
+    void loadOwnCard(userId).then((own) => {
+      if (live) setHasSavedCard(Boolean(own?.customerId && own?.paymentMethodId));
+    });
     return () => {
       live = false;
     };

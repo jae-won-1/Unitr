@@ -36,6 +36,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useStripe } from '@stripe/stripe-react-native';
 
 import { supabase } from '@/lib/supabase';
+import { loadOwnCard } from '@/lib/own-card';
 import { authedPost } from '@/lib/authed-fetch';
 import { applyTopUp, useMyDues, type MyDue, type SavedCard } from '@/lib/dues';
 import { fmtFee, useJoiningFee } from '@/lib/joining-fee';
@@ -92,24 +93,15 @@ export function PaySheet({
     setNotice(null);
     void reloadDues();
     void reloadFee();
-    void supabase
-      .from('profiles')
-      .select('stripe_customer_id, stripe_payment_method_id, card_last4')
-      .eq('id', userId)
-      .maybeSingle()
-      .then(({ data }) => {
-        setSavedCard(
-          // The profile's card is a LIVE card; a test key can't charge it, so
-          // test mode always pays with a new one (lib/stripe-mode.ts).
-          !STRIPE_TEST_MODE && data?.stripe_customer_id && data?.stripe_payment_method_id
-            ? {
-                customerId: data.stripe_customer_id,
-                paymentMethodId: data.stripe_payment_method_id,
-                last4: data.card_last4 ?? null,
-              }
-            : null,
-        );
-      });
+    void loadOwnCard(userId).then((own) => {
+      setSavedCard(
+        // The profile's card is a LIVE card; a test key can't charge it, so
+        // test mode always pays with a new one (lib/stripe-mode.ts).
+        !STRIPE_TEST_MODE && own?.customerId && own.paymentMethodId
+          ? { customerId: own.customerId, paymentMethodId: own.paymentMethodId, last4: own.last4 }
+          : null,
+      );
+    });
   }, [visible, userId, reloadDues, reloadFee]);
 
   const amountOf = (t: Target) => (t.kind === 'fee' ? feeOwed : t.due.remainingPence);
