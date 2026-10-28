@@ -54,6 +54,7 @@ import { useTheme } from '~/use-theme';
 import { EditProfileSheet } from '~/components/edit-profile-sheet';
 import { PlayerSheet } from '~/components/player-sheet';
 import { DeleteAccountButton } from '~/components/delete-account-button';
+import { LegalFooterLinks } from '~/components/legal-links';
 
 type Friend = { id: string; name: string; position: string | null };
 
@@ -284,6 +285,7 @@ export default function ProfileScreen() {
       </Pressable>
 
       <DeleteAccountButton userId={user.id} />
+      <LegalFooterLinks />
 
       <PlayerSheet playerId={viewing} viewerId={user.id} onClose={() => setViewing(null)} />
 

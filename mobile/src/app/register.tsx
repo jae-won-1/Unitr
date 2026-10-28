@@ -35,6 +35,7 @@ import {
 import { fonts, radius } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { AccountTypeCards, PlayerDetailsFields, VenueNextStepsNote } from '~/components/registration-fields';
+import { SignUpAgreement } from '~/components/legal-links';
 import { isOn } from '@/lib/launch-scope';
 
 export default function Register() {
@@ -122,6 +123,7 @@ export default function Register() {
             <Pressable onPress={submit} disabled={busy} style={[styles.primary, busy && { opacity: 0.6 }]}>
               {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Create account</Text>}
             </Pressable>
+            <SignUpAgreement />
           </>
         )}
       </ScrollView>
