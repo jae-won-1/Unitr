@@ -15,6 +15,13 @@
         "EXPO_PUBLIC_API_BASE_URL": "https://unitr-omega.vercel.app"
       }
     },
+    "production-apk": {
+      "extends": "production",
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      }
+    },
     "production": {
       "channel": "production",
       "environment": "production",
