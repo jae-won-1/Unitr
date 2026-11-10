@@ -13,7 +13,7 @@ export function SignUpAgreement() {
   const styles = makeStyles(useTheme());
   return (
     <Text style={styles.note}>
-      By continuing you agree to the{' '}
+      By continuing you confirm you are 18 or over and agree to the{' '}
       <Text style={styles.link} onPress={() => void Linking.openURL(TERMS_URL)}>Terms</Text> and{' '}
       <Text style={styles.link} onPress={() => void Linking.openURL(PRIVACY_URL)}>Privacy policy</Text>.
     </Text>

@@ -1,6 +1,6 @@
-// Settle payments — the tournament half of the web's SettlePaymentsModal, for
-// the captain and co-captains: after a tournament, ask each player who took
-// part for their share of what the team paid to enter.
+// Settle payments — the web's SettlePaymentsModal, for the captain and
+// co-captains: after a friendly or a tournament, ask each player who took part
+// for their share of what the team paid.
 //
 // Issuing, not chasing. The web splits the two on purpose (CLAUDE.md, "Settle
 // Payments vs Payment Status"), and this screen keeps that split:
@@ -13,10 +13,11 @@
 //     screen shows who has paid, read-only — players' own payments mark
 //     themselves off when they pay through "What you owe".
 //
-// What the team paid comes from the shared loadTournamentEntries (the debit
-// actually written at entry, so any invitation discount is already in it).
-// Who took part, and the split, are copies of the web panel's logic — keep them
-// in step. Friendlies aren't here: there's no way to play one on mobile yet.
+// The fixtures come from the same lib/settle-payments.ts the web reads:
+// loadMatchFixtures (friendlies, half the pitch fee each) and
+// loadTournamentEntries (the debit actually written at entry, so any invitation
+// discount is already in it). Who took part, and the split, are copies of the
+// web panel's logic — keep them in step.
 
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -26,7 +27,14 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { loadLeadership } from '@/lib/team-leadership';
-import { fmtDate, loadTournamentEntries, parseOptionDate, type HistoryFixture } from '@/lib/settle-payments';
+import {
+  fmtDate,
+  loadMatchFixtures,
+  loadTournamentEntries,
+  parseOptionDate,
+  sortSettleFixtures,
+  type HistoryFixture,
+} from '@/lib/settle-payments';
 import { withFee } from '@/lib/uniter-fee';
 import { fmtFee } from '@/lib/joining-fee';
 import { fonts, radius, cardShadow } from '~/theme';
@@ -34,6 +42,13 @@ import { useTheme } from '~/use-theme';
 
 type RosterPlayer = { player_id: string; name: string };
 type CollectRow = { player_id: string; share_pence: number; received: boolean };
+/** Which column a fixture's payment rows and reminders key off. */
+type Target = { col: 'match_id' | 'open_match_id'; id: string };
+
+const targetOf = (f: HistoryFixture): Target | null =>
+  f.kind === 'match'
+    ? f.matchRowId ? { col: 'match_id', id: f.matchRowId } : null
+    : f.openMatchId ? { col: 'open_match_id', id: f.openMatchId } : null;
 
 export default function Settle() {
   const theme = useTheme();
@@ -52,10 +67,16 @@ export default function Settle() {
         return;
       }
       setTeamId(led.teamId);
-      const entries = await loadTournamentEntries(led.teamId);
-      // Newest first; a fully settled entry has nothing left to issue, as on
-      // the web, so it drops out.
-      setFixtures(entries.filter((f) => !f.settled).sort((a, b) => b.date.localeCompare(a.date)));
+      // Friendlies are filed under the team's captain, whoever is looking.
+      const [{ fixtures: matches }, entries] = await Promise.all([
+        led.captainId ? loadMatchFixtures(led.captainId, led.teamId) : Promise.resolve({ fixtures: [] as HistoryFixture[] }),
+        loadTournamentEntries(led.teamId),
+      ]);
+      // As on the web, a settled fixture has nothing left to issue and one
+      // that cost nothing has nothing to share, so neither is listed here.
+      setFixtures(
+        sortSettleFixtures([...matches, ...entries]).filter((f) => !f.settled && f.teamPoolPence > 0 && targetOf(f)),
+      );
     })();
   }, [user]);
 
@@ -66,29 +87,31 @@ export default function Settle() {
         <Text style={styles.backText}>Back</Text>
       </Pressable>
       <Text style={styles.heading}>Settle payments</Text>
-      <Text style={styles.sub}>Ask the players who took part for their share of each tournament entry.</Text>
+      <Text style={styles.sub}>Ask the players who took part for their share of each game or tournament entry.</Text>
 
       {teamId === undefined ? (
         <ActivityIndicator color={theme.accent} style={{ marginTop: 30 }} />
       ) : teamId === null ? (
         <Text style={styles.muted}>Only the team captain or a co-captain can settle payments.</Text>
       ) : fixtures.length === 0 ? (
-        <Text style={styles.muted}>No tournament entries waiting to be settled.</Text>
+        <Text style={styles.muted}>No fixtures waiting to be settled.</Text>
       ) : (
         fixtures.map((f) => (
           <View key={f.key} style={styles.card}>
             <Pressable onPress={() => setOpen(open === f.key ? null : f.key)} style={styles.cardHead}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>{f.label}</Text>
+                <Text style={styles.cardTitle}>{f.kind === 'match' ? `vs ${f.label}` : f.label}</Text>
                 <Text style={styles.small}>
+                  {f.kind === 'tournament' ? 'Tournament · ' : ''}
                   {fmtDate(f.date)}
-                  {f.time ? ` · ${f.time}` : ''} · entry {fmtFee(f.teamPoolPence)}
+                  {f.time ? ` · ${f.time}` : ''} · {f.kind === 'match' ? 'your half' : 'entry'} {fmtFee(f.teamPoolPence)}
+                  {f.isUpcoming ? ' · Upcoming' : ''}
                 </Text>
               </View>
               <Ionicons name={open === f.key ? 'chevron-up' : 'chevron-down'} size={18} color={theme.textSecondary} />
             </Pressable>
-            {open === f.key && teamId && f.openMatchId && (
-              <CollectPanel teamId={teamId} openMatchId={f.openMatchId} fixture={f} styles={styles} theme={theme} />
+            {open === f.key && teamId && targetOf(f) && (
+              <CollectPanel teamId={teamId} target={targetOf(f)!} fixture={f} styles={styles} theme={theme} />
             )}
           </View>
         ))
@@ -101,13 +124,13 @@ type Styles = ReturnType<typeof makeStyles>;
 
 function CollectPanel({
   teamId,
-  openMatchId,
+  target,
   fixture,
   styles,
   theme,
 }: {
   teamId: string;
-  openMatchId: string;
+  target: Target;
   fixture: HistoryFixture;
   styles: Styles;
   theme: ReturnType<typeof useTheme>;
@@ -123,15 +146,17 @@ function CollectPanel({
 
   const total = withFee(fixture.teamPoolPence);
 
-  // Who took part — the web panel's order of evidence: the tournament's own
-  // availability answers; failing that, the poll for that date; failing that
-  // (a tournament is bought by the team as a whole), the whole squad.
+  const isTournament = target.col === 'open_match_id';
+
+  // Who took part — the web panel's order of evidence: the fixture's own
+  // availability answers; failing that, the poll for that date; failing that,
+  // for a tournament only (bought by the team as a whole), the whole squad.
   const load = useCallback(async () => {
     const [{ data: members }, { data: team }, { data: confs }, { data: statusRows }, { data: polls }] = await Promise.all([
       supabase.from('team_members').select('player_id, profiles(full_name)').eq('team_id', teamId).eq('status', 'approved'),
       supabase.from('teams').select('captain_id').eq('id', teamId).maybeSingle(),
-      supabase.from('match_confirmations').select('player_id, status').eq('open_match_id', openMatchId).eq('team_id', teamId),
-      supabase.from('payment_collection_status').select('player_id, share_pence, received').eq('open_match_id', openMatchId).eq('team_id', teamId),
+      supabase.from('match_confirmations').select('player_id, status').eq(target.col, target.id).eq('team_id', teamId),
+      supabase.from('payment_collection_status').select('player_id, share_pence, received').eq(target.col, target.id).eq('team_id', teamId),
       supabase.from('availability_requests').select('id, date_options').eq('team_id', teamId),
     ]);
     const { data: captainProfile } = team?.captain_id
@@ -161,12 +186,12 @@ function CollectPanel({
         break;
       }
     }
-    if (played.size === 0) for (const p of list) played.add(p.player_id);
+    if (played.size === 0 && isTournament) for (const p of list) played.add(p.player_id);
     const inRoster = new Set(list.filter((p) => played.has(p.player_id)).map((p) => p.player_id));
     setParticipants(inRoster);
     if (!statusRows || statusRows.length === 0) setChecked(new Set(inRoster));
     setLoading(false);
-  }, [teamId, openMatchId, fixture.date]);
+  }, [teamId, target.col, target.id, isTournament, fixture.date]);
 
   useEffect(() => {
     void load();
@@ -195,7 +220,7 @@ function CollectPanel({
 
     const { error: insErr } = await supabase.from('payment_collection_status').insert(
       newRows.map((r) => ({
-        open_match_id: openMatchId,
+        [target.col]: target.id,
         team_id: teamId,
         player_id: r.player_id,
         included: true,
@@ -213,8 +238,8 @@ function CollectPanel({
         sender_id: user.id,
         receiver_id: r.player_id,
         type: 'payment_reminder',
-        open_match_id: openMatchId,
-        body: `You owe £${(r.share_pence / 100).toFixed(2)} for entering ${fixture.label} (${fmtDate(fixture.date)}). Please pay your captain.`,
+        [target.col]: target.id,
+        body: `You owe £${(r.share_pence / 100).toFixed(2)} for ${isTournament ? `entering ${fixture.label}` : `the match vs ${fixture.label}`} (${fmtDate(fixture.date)}). Please pay your captain.`,
       })),
     );
     setRows(newRows);

@@ -1,22 +1,14 @@
-// Features that are ON while testing and OFF in anything sent to the App Store
-// or Play Store.
+// Payment surfaces that were once kept out of store builds.
 //
-// `__DEV__` is true only when the app runs from `npx expo start` (Expo Go or a
-// dev build) and false in every release build, so a store build can't ship one
-// of these by accident. Nothing here needs remembering to switch off.
+// TOP_UP — payments the web's way: "+ Top Up" beside the balance on the
+//   captain's Team Money, and a shortfall in Challenge or Enter a tournament
+//   opens that Top Up pre-filled with the gap, then retries.
 //
-// Before a store submission, decide each one for real (see mobile/PORTED.md,
-// the Wording note):
-//
-// TEST_TOP_UP — payments the web's way (user's call, 30 Sep: "make it work
-//   like the web; grey or take them out before submitting"). Two places:
-//     • "+ Top Up" beside the balance on the captain's Team Money;
-//     • a shortfall in Challenge or Enter a tournament opens that Top Up,
-//       pre-filled with the gap, then retries — instead of the named
-//       "Pay £X towards your half of the pitch" that store builds show.
-//   Kept out of store builds because a stored balance topped up by card reads
-//   to Apple (and Google Play's equivalent payments policy) as a digital
-//   wallet, which they can require to go through their own billing. Every
-//   other payment on the phone is named for the real-world thing it pays for
-//   (a joining fee, a pitch share, a buy-in), which is the exempt shape.
-export const TEST_TOP_UP = __DEV__;
+//   Was `__DEV__` only (30 Sep), out of a worry that a stored balance topped up
+//   by card reads to Apple / Google as a digital wallet that must use their own
+//   billing. User's call, 10 Nov: v1 runs on team credit, so Top Up works on
+//   the phone as on the web. Credit pays only for real-world football events
+//   (Uniter-hosted in v1 — docs/LAUNCH_PLAN.md), which both stores exempt from
+//   in-app billing; say so in the review notes. Set to false to put back the
+//   named "Pay £X towards the buy-in" fallback.
+export const TOP_UP = true;

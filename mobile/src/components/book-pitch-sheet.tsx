@@ -19,7 +19,7 @@
 // refunded by the route.
 //
 // A short team account is paid the web's way only in testing builds
-// (TEST_TOP_UP, src/store-review.ts); store builds point at the card instead.
+// (TOP_UP, src/store-review.ts); store builds point at the card instead.
 
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -38,7 +38,7 @@ import { fonts, radius } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { paymentIntentIdFrom, useSaveCardChoice } from '~/payments';
 import { TopUpSheet } from '~/components/top-up-sheet';
-import { TEST_TOP_UP } from '~/store-review';
+import { TOP_UP } from '~/store-review';
 
 export type BookablePitch = { id: string; name: string; address: string | null; price_per_hour: number };
 export type BookingTeam = { id: string; name: string };
@@ -331,10 +331,10 @@ export function BookPitchSheet({
                         This booking is {fmtFee(totalPence)} and the team&apos;s account has {fmtFee(Math.max(0, availablePence ?? 0))}.
                       </Text>
                     </View>
-                    <Pressable onPress={() => setMethod('card')} style={TEST_TOP_UP ? styles.secondary : styles.primary}>
-                      <Text style={TEST_TOP_UP ? styles.secondaryText : styles.primaryText}>Pay by card instead</Text>
+                    <Pressable onPress={() => setMethod('card')} style={TOP_UP ? styles.secondary : styles.primary}>
+                      <Text style={TOP_UP ? styles.secondaryText : styles.primaryText}>Pay by card instead</Text>
                     </Pressable>
-                    {TEST_TOP_UP && (
+                    {TOP_UP && (
                       <Pressable onPress={() => setTopUpOpen(true)} disabled={busy} style={[styles.primary, busy && { opacity: 0.6 }]}>
                         {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Top up {fmtFee(shortPence)}</Text>}
                       </Pressable>
@@ -377,7 +377,7 @@ export function BookPitchSheet({
           </Pressable>
         </Pressable>
       </Modal>
-      {TEST_TOP_UP && team && (
+      {TOP_UP && team && (
         <TopUpSheet
           visible={topUpOpen}
           teamId={team.id}

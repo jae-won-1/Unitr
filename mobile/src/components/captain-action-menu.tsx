@@ -1,7 +1,11 @@
 // The + at the head of My Team's icon row — the phone's copy of the web's
-// components/my-team/CaptainActionMenu.tsx. Tapping it fans the things a
-// captain creates out in an arc (training, announcement, task, invite link)
-// over a dimmed screen.
+// components/my-team/CaptainActionMenu.tsx. Tapping it drops the things a
+// captain creates (training, announcement, task, invite link) in a column
+// under the +, each label beside its circle, over a dimmed screen.
+//
+// A column, not the web's arc: on a phone the arc put four circles ~60px
+// apart with their label pills hanging underneath, and each pill ran into the
+// next circle (user, 10 Nov). Side-by-side labels in a column can't collide.
 //
 // Deliberately no new native modules: the app ships over-the-air updates to
 // builds already installed, and an update that imports a module the build
@@ -33,9 +37,9 @@ const ACTIONS: Action[] = [
   { key: 'invite', label: 'Invite link', icon: 'link-outline', live: true },
 ];
 
-// Right (0°) round to straight down (90°): the + sits at the row's left edge.
-const RADIUS = 118;
-const angleFor = (i: number) => (Math.PI / 2) * (i / (ACTIONS.length - 1));
+// Each item's distance below the + (centre to centre). 48px circles plus a
+// 16px gap; the first clears the 56px + itself.
+const STEP = 64;
 
 export function CaptainActionMenu({
   teamId,
@@ -133,27 +137,23 @@ export function CaptainActionMenu({
 
         {origin &&
           ACTIONS.map((a, i) => {
-            const angle = angleFor(i);
-            const tx = progress.interpolate({ inputRange: [0, 1], outputRange: [0, Math.cos(angle) * RADIUS] });
-            const ty = progress.interpolate({ inputRange: [0, 1], outputRange: [0, Math.sin(angle) * RADIUS] });
+            const ty = progress.interpolate({ inputRange: [0, 1], outputRange: [0, (i + 1) * STEP] });
             const scale = progress.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] });
             return (
               <Animated.View
                 key={a.key}
                 style={[
                   styles.item,
-                  { left: origin.x - 24, top: origin.y - 24, opacity: progress, transform: [{ translateX: tx }, { translateY: ty }, { scale }] },
+                  { left: origin.x - 24, top: origin.y - 24, opacity: progress, transform: [{ translateY: ty }, { scale }] },
                 ]}>
-                <Pressable onPress={() => select(a)} disabled={!a.live} style={{ alignItems: 'center' }}>
+                <Pressable onPress={() => select(a)} disabled={!a.live} style={styles.itemRow}>
                   <View style={[styles.itemCircle, a.live ? styles.itemLive : styles.itemSoon]}>
                     <Ionicons name={a.icon} size={22} color={a.live ? '#fff' : theme.textSecondary} />
                   </View>
-                  <View style={styles.labelWrap}>
-                    <Text style={[styles.itemLabel, !a.live && { color: theme.textSecondary }]} numberOfLines={1}>
-                      {a.label}
-                      {a.live ? '' : ' · soon'}
-                    </Text>
-                  </View>
+                  <Text style={[styles.itemLabel, !a.live && { color: theme.textSecondary }]} numberOfLines={1}>
+                    {a.label}
+                    {a.live ? '' : ' · soon'}
+                  </Text>
                 </Pressable>
               </Animated.View>
             );
@@ -211,21 +211,21 @@ const makeStyles = (theme: ReturnType<typeof useTheme>) =>
       justifyContent: 'center',
       ...cardShadow,
     },
-    item: { position: 'absolute', width: 48, alignItems: 'center', overflow: 'visible' },
+    item: { position: 'absolute' },
+    itemRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     itemCircle: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', ...cardShadow },
     itemLive: { backgroundColor: theme.accent },
     itemSoon: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border },
-    // Centred under a 48-wide circle: (48 - 160) / 2 = -56.
-    labelWrap: { position: 'absolute', top: 52, left: -56, width: 160, alignItems: 'center' },
     itemLabel: {
       color: theme.textPrimary,
       backgroundColor: theme.surface,
       fontFamily: fonts.bold,
-      fontSize: 11,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
+      fontSize: 14,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
       borderRadius: radius.pill,
       overflow: 'hidden',
+      ...cardShadow,
     },
     toastWrap: { position: 'absolute', left: 0, right: 0, bottom: 110, alignItems: 'center' },
     toast: {

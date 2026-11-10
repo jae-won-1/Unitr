@@ -31,7 +31,7 @@ import { fonts, radius } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { paymentIntentIdFrom, useSaveCardChoice } from '~/payments';
 import { TopUpSheet } from '~/components/top-up-sheet';
-import { TEST_TOP_UP } from '~/store-review';
+import { TOP_UP } from '~/store-review';
 
 type Stage =
   | { kind: 'confirm' }
@@ -70,7 +70,7 @@ export function EnterTournamentSheet({
   // A ref, not state: it's read in the same call that sets it.
   const paid = useRef(false);
   // Testing builds pay a shortfall the web's way — the Top Up sheet, pre-filled
-  // with the gap — then retry by themselves (TEST_TOP_UP, src/store-review.ts).
+  // with the gap — then retry by themselves (TOP_UP, src/store-review.ts).
   // Store builds keep the named payment below.
   const [topUpOpen, setTopUpOpen] = useState(false);
   const afterTopUp = async (didPay: boolean) => {
@@ -224,12 +224,12 @@ export function EnterTournamentSheet({
                 </Pressable>
               )}
               {!!error && <Text style={styles.error}>{error}</Text>}
-              <Pressable onPress={() => (TEST_TOP_UP ? setTopUpOpen(true) : payShortfallAndEnter(stage.shortPence))} disabled={busy} style={[styles.primary, busy && { opacity: 0.6 }]}>
+              <Pressable onPress={() => (TOP_UP ? setTopUpOpen(true) : payShortfallAndEnter(stage.shortPence))} disabled={busy} style={[styles.primary, busy && { opacity: 0.6 }]}>
                 {busy ? (
                   <ActivityIndicator color="#fff" />
                 ) : (
                   <Text style={styles.primaryText}>
-                    {TEST_TOP_UP ? 'Top up team credit' : `Pay ${fmtFee(Math.max(stage.shortPence, MIN_PAYMENT_PENCE))} towards the buy-in`}
+                    {TOP_UP ? 'Top up team credit' : `Pay ${fmtFee(Math.max(stage.shortPence, MIN_PAYMENT_PENCE))} towards the buy-in`}
                   </Text>
                 )}
               </Pressable>
@@ -265,7 +265,7 @@ export function EnterTournamentSheet({
         </Pressable>
       </Pressable>
     </Modal>
-    {TEST_TOP_UP && (
+    {TOP_UP && (
       <TopUpSheet
         visible={topUpOpen}
         teamId={teamId}

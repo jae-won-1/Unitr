@@ -41,7 +41,7 @@ import { PaySheet } from '~/components/pay-sheet';
 import { PollSheet } from '~/components/poll-sheet';
 import { CaptainPollSheet } from '~/components/captain-poll-sheet';
 import { TopUpSheet } from '~/components/top-up-sheet';
-import { TEST_TOP_UP } from '~/store-review';
+import { TOP_UP } from '~/store-review';
 import { useAvailabilityPoll } from '@/lib/availability-poll';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
@@ -248,23 +248,20 @@ export function StatusStrips({
       )}
 
       {/* The web captain Home's money row and poll tile, in the same order.
-          No "top up" here: on the phone every payment names what it's for
-          (App Store rules — see pay-sheet.tsx), so the balance is read-only
-          and the squad pays through what they owe. Payment Status — ticking
-          who has paid — stays on the web for now, greyed rather than hidden. */}
+          Payment Status — ticking who has paid — stays on the web for now,
+          greyed rather than hidden. */}
       {isCaptain && (
         <View>
           <Text style={styles.sectionTitle}>Team money</Text>
           <View style={styles.moneyGrid}>
-            {/* The web's credits pill + "+ Top Up". The Top Up half is testing
-                only (TEST_TOP_UP, src/store-review.ts): never in a store build. */}
+            {/* The web's credits pill + "+ Top Up" (TOP_UP, src/store-review.ts). */}
             <View style={styles.moneyRow}>
-              <View style={[styles.moneyBtn, !TEST_TOP_UP && styles.moneyWide]}>
+              <View style={[styles.moneyBtn, !TOP_UP && styles.moneyWide]}>
                 <Ionicons name="wallet-outline" size={16} color={theme.accentInk} />
                 <Text style={styles.moneyValue}>{credit != null ? fmtFee(Math.max(0, credit)) : '—'}</Text>
                 <Text style={styles.moneyHint}>available</Text>
               </View>
-              {TEST_TOP_UP && (
+              {TOP_UP && (
                 <Pressable onPress={() => setTopUpOpen(true)} style={[styles.moneyBtn, styles.topUp]}>
                   <Text style={styles.topUpText}>+ Top Up</Text>
                 </Pressable>
@@ -401,7 +398,7 @@ export function StatusStrips({
           }}
         />
       )}
-      {isCaptain && TEST_TOP_UP && (
+      {isCaptain && TOP_UP && (
         <TopUpSheet
           visible={topUpOpen}
           teamId={teamId}

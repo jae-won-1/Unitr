@@ -1,9 +1,8 @@
 // "+ Top Up" — the port of the web's components/TopUpModal.tsx: pick an amount
 // (or type one), pay by card, and it lands in the team's credit.
 //
-// TESTING ONLY. Shown only while TEST_TOP_UP (src/store-review.ts) is on, which
-// is never in a store build — see that file for why a free-amount top-up is
-// kept away from App Store and Play Store review.
+// Shown while TOP_UP (src/store-review.ts) is on — in store builds too since
+// 10 Nov; that file has the history.
 //
 // Same route as every other phone payment: /api/create-credits-intent, then
 // Stripe's PaymentSheet. The webhook credits the team off the intent, so the
