@@ -17,6 +17,7 @@ import { supabase } from '@/lib/supabase';
 import { countUnreadDirect } from '@/lib/direct-messages';
 import { loadChatSummary } from '@/lib/team-chat';
 import { loadLeadership } from '@/lib/team-leadership';
+import { loadJoinRequests } from '@/lib/join-requests';
 import { fonts } from '~/theme';
 import { useTheme } from '~/use-theme';
 
@@ -45,9 +46,12 @@ export function TopActions({ top = 56 }: { top?: number }) {
             .eq('read', false),
         ]);
         const chat = await loadChatSummary(led?.teamId, user.id);
+        // A leader's waiting join requests are answered on the Notifications
+        // screen, so they light the bell like any unread row.
+        const requests = led?.canManage ? (await loadJoinRequests(led.teamId)).length : 0;
         if (live) {
           setUnread(direct + (chat?.unreadCount ?? 0));
-          setUnreadNotifs(notifs.count ?? 0);
+          setUnreadNotifs((notifs.count ?? 0) + requests);
         }
       })();
       return () => {

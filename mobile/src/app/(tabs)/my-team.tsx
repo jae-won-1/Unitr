@@ -12,9 +12,11 @@
 // supabase_co_captains.sql hasn't been run) so this screen degrades the same
 // way the web one does instead of erroring.
 //
-// Laid out like the web's My Team: no title or team card — a sideways row of
+// Laid out like the web's My Team: the team's name, then a sideways row of
 // Create (the captain's + menu) · Manage Match · Tactics · Stats · Members ·
-// Settings, then the tab's content. Team Chat lives under the Messages icon in
+// Settings, then the tab's content. Join requests sit at the top of Members,
+// and the Members icon carries their count (?tab=members opens it — where the
+// Notifications screen and Home's tile lead). Team Chat lives under the Messages icon in
 // TopActions. Money and the availability poll
 // live on Home, as on the web. Tactics opens its own screen rather than an
 // inline tab, because the editor needs the whole screen on a phone.
@@ -30,12 +32,13 @@ import {
   View,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { compareEntries, KIND_LABEL, loadCalendarEntries, type CalendarEntry } from '@/lib/calendar-entries';
 import { fmtKickoff } from '@/lib/match-dates';
+import { loadJoinRequests } from '@/lib/join-requests';
 import {
   useLeadership,
   loadSquadForAppointment,
@@ -90,6 +93,14 @@ export default function MyTeam() {
   );
 
   const [tab, setTab] = useState<Tab>('match');
+  // ?tab=members — a link from Notifications or Home's join-request tile.
+  const params = useLocalSearchParams<{ tab?: string }>();
+  useEffect(() => {
+    if (params.tab === 'members' || params.tab === 'stats' || params.tab === 'match') setTab(params.tab);
+  }, [params.tab]);
+  // Join requests waiting — on the Members icon, so they aren't missed from
+  // another tab. Counted here because the list itself only mounts in Members.
+  const [pending, setPending] = useState(0);
   const [team, setTeam] = useState<Team | null>(null);
   const [squad, setSquad] = useState<CoCaptainRow[] | null>(null);
   const [captainName, setCaptainName] = useState<string | null>(null);
@@ -121,6 +132,7 @@ export default function MyTeam() {
       setCaptainName((cap as { full_name?: string } | null)?.full_name ?? 'Captain');
     }
     setSquad(await loadSquadForAppointment(teamId));
+    setPending(isCaptain ? (await loadJoinRequests(teamId)).length : 0);
     if (user) {
       try {
         const { entries } = await loadCalendarEntries(user.id);
@@ -131,7 +143,7 @@ export default function MyTeam() {
     }
     setLoading(false);
     setRefreshing(false);
-  }, [teamId, user]);
+  }, [teamId, user, isCaptain]);
 
   useEffect(() => {
     if (!leadLoading) void load();
@@ -184,8 +196,13 @@ export default function MyTeam() {
       }>
       <TopActions />
 
-      {/* No title or team card, as on the web: the icon row is the top of the
-          screen. Six slots don't fit a phone, so it scrolls sideways, bled to
+      {/* The team's name leads the screen, as on the web. */}
+      <Text style={styles.heading} numberOfLines={2}>{team?.name?.trim() || 'My Team'}</Text>
+      <Text style={styles.subheading}>
+        {[team?.location, team?.level, team?.format].filter(Boolean).join(' · ')}
+      </Text>
+
+      {/* Six slots don't fit a phone, so the icon row scrolls sideways, bled to
           the screen edges so it reads as scrollable rather than clipped. */}
       <ScrollView
         horizontal
@@ -202,6 +219,11 @@ export default function MyTeam() {
               style={styles.tab}>
               <View style={[styles.tabCircle, on && styles.tabCircleOn]}>
                 <Ionicons name={t.icon} size={22} color={on ? '#fff' : theme.textSecondary} />
+                {t.key === 'members' && pending > 0 && (
+                  <View style={styles.tabBadge}>
+                    <Text style={styles.tabBadgeText}>{pending}</Text>
+                  </View>
+                )}
               </View>
               <Text style={[styles.tabLabel, on && styles.tabLabelOn]}>{t.label}</Text>
             </Pressable>
@@ -281,7 +303,11 @@ export default function MyTeam() {
 
       {tab === 'members' && (
         <View>
-          {isCaptain && <JoinRequests teamId={teamId} onChanged={load} />}
+          {isCaptain && (
+            <View style={{ marginTop: 4 }}>
+              <JoinRequests teamId={teamId} onChanged={load} onCount={setPending} />
+            </View>
+          )}
 
           <Text style={styles.sectionTitle}>
             Squad{squad ? ` · ${squad.length + (team?.captain_id ? 1 : 0)}` : ''}
@@ -402,9 +428,22 @@ const makeStyles = (theme: ReturnType<typeof useTheme>) =>
     actionText: { color: theme.textSecondary, fontFamily: fonts.semibold, fontSize: 13 },
     actionPrimary: { backgroundColor: theme.accent, borderColor: theme.accent },
     actionPrimaryText: { color: '#fff', fontFamily: fonts.bold, fontSize: 14 },
-    // marginTop clears TopActions (absolute, top 56, 36 tall) now that no
-    // heading sits beside it. -20 cancels the page padding so the row bleeds.
-    tabsScroller: { marginHorizontal: -20, marginTop: 44, marginBottom: 18, flexGrow: 0 },
+    // The heading above clears TopActions (its paddingRight keeps the name out
+    // from under the icons). -20 cancels the page padding so the row bleeds.
+    tabsScroller: { marginHorizontal: -20, marginTop: 18, marginBottom: 18, flexGrow: 0 },
+    tabBadge: {
+      position: 'absolute',
+      top: -3,
+      right: -3,
+      minWidth: 19,
+      height: 19,
+      borderRadius: 10,
+      paddingHorizontal: 4,
+      backgroundColor: theme.danger,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    tabBadgeText: { color: '#fff', fontFamily: fonts.bold, fontSize: 10 },
     tabs: { paddingHorizontal: 20, gap: 4 },
     tab: { width: 76, alignItems: 'center', gap: 8 },
     tabCircle: {

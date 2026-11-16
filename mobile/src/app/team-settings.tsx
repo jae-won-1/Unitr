@@ -27,7 +27,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { useAuth } from '@/contexts/AuthContext';
@@ -40,6 +40,7 @@ import {
 } from '@/lib/team-leadership';
 import { TEAM_FORMATS, TEAM_LEVELS, loadTeamDetails, saveTeamDetails, teamFormats } from '@/lib/team-options';
 import { handOverTeam } from '@/lib/hand-over-team';
+import { LINKED_FINANCE } from '@/lib/finance-mode';
 import { hardNavigate } from '@/lib/hard-navigate';
 import { rowCategory, type GenderCategory } from '@/lib/gender';
 import { GenderCategoryPicker } from '~/components/gender-controls';
@@ -112,7 +113,17 @@ export default function TeamSettings() {
               </Text>
             </View>
           )}
-          <JoiningFee teamId={teamId} styles={styles} theme={theme} />
+          {LINKED_FINANCE ? (
+            // Linked finance: the joining fee is a payment request, set and
+            // tracked on Team Finance. Writing teams.joining_fee_pence here
+            // would fire the team-credit triggers and tell the squad to top up.
+            <Pressable onPress={() => router.push('/finance' as Href)} style={styles.card}>
+              <Text style={styles.cardTitle}>Joining fee</Text>
+              <Text style={styles.cardBody}>Set or change it in Team finance — tap + there and choose Joining fee.</Text>
+            </Pressable>
+          ) : (
+            <JoiningFee teamId={teamId} styles={styles} theme={theme} />
+          )}
         </>
       )}
     </ScrollView>

@@ -22,7 +22,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 
 import { supabase } from '@/lib/supabase';
 import {
@@ -43,6 +43,8 @@ import { CaptainPollSheet } from '~/components/captain-poll-sheet';
 import { TopUpSheet } from '~/components/top-up-sheet';
 import { TOP_UP } from '~/store-review';
 import { useAvailabilityPoll } from '@/lib/availability-poll';
+import { LINKED_FINANCE } from '@/lib/finance-mode';
+import { useOwed } from '@/lib/use-owed';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
 
@@ -79,6 +81,13 @@ export function StatusStrips({
   const { dues, owedPence: duesOwed, reload: reloadDues } = useMyDues(teamId, userId);
   const { owedPence: feeOwed, reload: reloadFee } = useJoiningFee(teamId, userId);
   const [payOpen, setPayOpen] = useState(false);
+  // Linked finance (lib/finance-mode.native.ts): what's owed is unpaid payment
+  // requests, paid on the Team Finance screen. useOwed asks nothing on credit.
+  const fin = useOwed(teamId);
+  const openPay = () => {
+    if (LINKED_FINANCE) router.push('/finance' as Href);
+    else setPayOpen(true);
+  };
   // The captain's live poll — proposed dates, as opposed to games already
   // committed to (those are the per-game answers further down).
   const { request: poll, myAnswer: pollAnswer, reload: reloadPoll } = useAvailabilityPoll(teamId, userId);
@@ -169,6 +178,7 @@ export function StatusStrips({
     void reloadDues();
     void reloadFee();
     void reloadPoll();
+    void fin.reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new key should trigger this
   }, [refreshKey]);
 
@@ -205,9 +215,14 @@ export function StatusStrips({
   }
 
   const unanswered = events.filter((e) => e.myStatus === 'pending');
-  const owed = feeOwed + duesOwed;
-  const owedLine =
-    feeOwed > 0 && duesOwed > 0
+  const owed = LINKED_FINANCE
+    ? fin.feeOwedPence + fin.duesOwedPence + fin.otherOwedPence
+    : feeOwed + duesOwed;
+  const owedLine = LINKED_FINANCE
+    ? fin.feeOwedPence + fin.duesOwedPence > 0
+      ? 'Pay in Team finance to vote available for games'
+      : 'Open Team finance to pay'
+    : feeOwed > 0 && duesOwed > 0
       ? `Joining fee and your share of ${dues.length} game${dues.length === 1 ? '' : 's'}`
       : feeOwed > 0
         ? 'Your joining fee'
@@ -237,7 +252,7 @@ export function StatusStrips({
   return (
     <View style={styles.wrap}>
       {owed > 0 && (
-        <Pressable onPress={() => setPayOpen(true)} style={[styles.strip, styles.stripOwe]}>
+        <Pressable onPress={openPay} style={[styles.strip, styles.stripOwe]}>
           <Ionicons name="card-outline" size={18} color={theme.danger} />
           <View style={styles.stripBody}>
             <Text style={styles.stripTitleOwe}>You owe {fmtFee(owed)}</Text>
@@ -250,9 +265,46 @@ export function StatusStrips({
       {/* The web captain Home's money row and poll tile, in the same order.
           Payment Status — ticking who has paid — stays on the web for now,
           greyed rather than hidden. */}
+      {/* Linked finance, a squad player with nothing owing: still a way in,
+          to see what they've paid. (Owing, the red strip above is the way in.) */}
+      {LINKED_FINANCE && !isCaptain && owed === 0 && (
+        <Pressable onPress={() => router.push('/finance' as Href)} style={[styles.strip, styles.stripPoll]}>
+          <Ionicons name="wallet-outline" size={18} color={theme.accentInk} />
+          <View style={styles.stripBody}>
+            <Text style={styles.stripTitlePoll}>Team finance</Text>
+            <Text style={styles.stripSub}>You&apos;re all paid up</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />
+        </Pressable>
+      )}
+
       {isCaptain && (
         <View>
           <Text style={styles.sectionTitle}>Team money</Text>
+          {LINKED_FINANCE ? (
+            // The four credit pills become one button, as on the web: requests,
+            // who has paid, the bank account and Settle match fees all live
+            // on the Team Finance screen.
+            <Pressable onPress={() => router.push('/finance' as Href)} style={[styles.card, styles.pollTile, { marginTop: 0 }]}>
+              <View style={[styles.pollIcon, { backgroundColor: theme.accent }]}>
+                <Ionicons name="wallet-outline" size={20} color="#fff" />
+              </View>
+              <View style={styles.stripBody}>
+                <Text style={styles.pollTitle}>Team finance</Text>
+                <Text style={styles.stripSub}>
+                  {fin.openRequests > 0
+                    ? `${fin.openRequests} request${fin.openRequests === 1 ? '' : 's'} still being paid`
+                    : 'Ask the squad for money, see who has paid'}
+                </Text>
+              </View>
+              {fin.openRequests > 0 && (
+                <View style={[styles.pollBadge, styles.pollBadgeWarn]}>
+                  <Text style={[styles.pollBadgeText, { color: '#B45309' }]}>{fin.openRequests} open</Text>
+                </View>
+              )}
+              <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />
+            </Pressable>
+          ) : (
           <View style={styles.moneyGrid}>
             {/* The web's credits pill + "+ Top Up" (TOP_UP, src/store-review.ts). */}
             <View style={styles.moneyRow}>
@@ -280,6 +332,7 @@ export function StatusStrips({
               </Pressable>
             </View>
           </View>
+          )}
 
           <Pressable
             onPress={() => setCaptainSheet(poll || events.length > 0 ? 'status' : 'create')}
@@ -319,6 +372,8 @@ export function StatusStrips({
               styles={styles}
               theme={theme}
               accent
+              // Where they're answered: My Team → Members.
+              onPress={() => router.push({ pathname: '/my-team', params: { tab: 'members' } })}
             />
           )}
           {suggestions > 0 && (
@@ -367,7 +422,7 @@ export function StatusStrips({
               userId={userId}
               tally={isCaptain ? answers[e.key] : undefined}
               onAnswered={load}
-              onPay={() => setPayOpen(true)}
+              onPay={openPay}
               styles={styles}
               theme={theme}
             />
@@ -394,11 +449,11 @@ export function StatusStrips({
           onPay={() => {
             setPollOpen(false);
             setVoteFromSheet(false);
-            setPayOpen(true);
+            openPay();
           }}
         />
       )}
-      {isCaptain && TOP_UP && (
+      {isCaptain && TOP_UP && !LINKED_FINANCE && (
         <TopUpSheet
           visible={topUpOpen}
           teamId={teamId}
@@ -437,7 +492,7 @@ export function StatusStrips({
                     onAnswered={load}
                     onPay={() => {
                       setCaptainSheet(null);
-                      setPayOpen(true);
+                      openPay();
                     }}
                     styles={styles}
                     theme={theme}
@@ -469,6 +524,7 @@ function Tile({
   styles,
   theme,
   accent = false,
+  onPress,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   value: string;
@@ -476,13 +532,14 @@ function Tile({
   styles: ReturnType<typeof makeStyles>;
   theme: ReturnType<typeof useTheme>;
   accent?: boolean;
+  onPress?: () => void;
 }) {
   return (
-    <View style={[styles.tile, accent && styles.tileAccent]}>
+    <Pressable onPress={onPress} disabled={!onPress} style={[styles.tile, accent && styles.tileAccent]}>
       <Ionicons name={icon} size={16} color={accent ? theme.accentInk : theme.textSecondary} />
       <Text style={[styles.tileValue, accent && { color: theme.accentInk }]}>{value}</Text>
       <Text style={styles.tileLabel}>{label}</Text>
-    </View>
+    </Pressable>
   );
 }
 

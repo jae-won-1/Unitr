@@ -3,14 +3,17 @@
 // taken down with its refund, being removed from an event, a joining fee that
 // went up. Newest first with unread leading, as on the web.
 //
-// A notification's link is a WEBSITE path. Where the phone has the same
-// screen, tapping opens it; otherwise the tap just marks it read, since
-// sending someone to a screen that doesn't exist here would be worse.
+// A notification's link is a WEBSITE path, chosen by notificationHref
+// (lib/notification-links.ts, shared with the web: the type decides where it
+// can, the stored link is the fallback). Where the phone has the same screen,
+// tapping opens it; otherwise the tap just marks it read, since sending
+// someone to a screen that doesn't exist here would be worse.
 //
-// The web bell also shows three computed counts (join requests, open posts,
-// match dues). Those already have homes on mobile — join requests on My Team
-// and Home, what you owe on Home — so only the stored feed is ported.
-// The query is a copy of the TopBar's inline one; keep them in step.
+// Join requests lead the screen for a captain or co-captain, each answered in
+// place — Approve or Decline, the way a follow request is — with the heading
+// opening My Team → Members. The web bell's other two computed counts (open
+// posts, match dues) already have homes on Home, so they aren't repeated.
+// The feed query is a copy of the TopBar's inline one; keep them in step.
 
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -19,6 +22,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
+import { useLeadership } from '@/lib/team-leadership';
+import { notificationHref } from '@/lib/notification-links';
+import { JoinRequests } from '~/components/join-requests';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
 
@@ -32,7 +38,12 @@ function mobileRouteFor(link: string | null): Href | null {
   const fixture = link.match(/^\/my-team\/tournament-match\/([^/?#]+)/);
   if (fixture) return { pathname: '/tournament-fixture/[fixtureId]', params: { fixtureId: fixture[1] } } as Href;
   if (link.startsWith('/my-team/settings')) return '/team-settings' as Href;
+  if (link.startsWith('/my-team/finance')) return '/finance' as Href;
+  const tab = link.match(/^\/my-team\?(?:.*&)?tab=(members|stats|match)/);
+  if (tab) return { pathname: '/my-team', params: { tab: tab[1] } } as Href;
   if (link.startsWith('/my-team')) return '/my-team' as Href;
+  const tournament = link.match(/^\/play\/tournament\/([^/?#]+)/);
+  if (tournament) return { pathname: '/tournament/[id]', params: { id: tournament[1] } } as Href;
   if (link.startsWith('/profile')) return '/profile' as Href;
   if (link.startsWith('/calendar')) return '/calendar' as Href;
   if (link === '/') return '/' as Href;
@@ -51,6 +62,9 @@ export default function Notifications() {
   const theme = useTheme();
   const styles = makeStyles(theme);
   const { user } = useAuth();
+  const { teamId, canManage } = useLeadership(user?.id);
+  const [pending, setPending] = useState(0);
+  const [focusKey, setFocusKey] = useState(0);
   const [rows, setRows] = useState<NotifRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -72,6 +86,7 @@ export default function Notifications() {
   useFocusEffect(
     useCallback(() => {
       void load();
+      setFocusKey((k) => k + 1);
     }, [load]),
   );
 
@@ -80,7 +95,7 @@ export default function Notifications() {
       setRows((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
       await supabase.from('notifications').update({ read: true }).eq('id', n.id);
     }
-    const to = mobileRouteFor(n.link);
+    const to = mobileRouteFor(notificationHref(n));
     if (to) router.push(to);
   };
 
@@ -120,13 +135,22 @@ export default function Notifications() {
         )}
       </View>
 
+      {canManage && teamId && (
+        <JoinRequests
+          teamId={teamId}
+          reloadKey={focusKey}
+          onCount={setPending}
+          onOpenAll={() => router.push({ pathname: '/my-team', params: { tab: 'members' } } as Href)}
+        />
+      )}
+
       {loading ? (
         <ActivityIndicator color={theme.accent} style={{ marginTop: 30 }} />
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 && pending > 0 ? null : rows.length === 0 ? (
         <View style={styles.empty}>
           <Ionicons name="notifications-outline" size={34} color={theme.textSecondary} />
           <Text style={styles.emptyTitle}>Nothing yet</Text>
-          <Text style={styles.emptyBody}>Referee assignments, event updates and refunds show up here.</Text>
+          <Text style={styles.emptyBody}>Join requests, referee assignments, event updates and refunds show up here.</Text>
         </View>
       ) : (
         <View style={styles.card}>
@@ -138,7 +162,7 @@ export default function Notifications() {
                 {!!n.body && <Text style={styles.body}>{n.body}</Text>}
                 <Text style={styles.when}>{timeAgo(n.created_at)}</Text>
               </View>
-              {mobileRouteFor(n.link) && <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />}
+              {mobileRouteFor(notificationHref(n)) && <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />}
             </Pressable>
           ))}
         </View>

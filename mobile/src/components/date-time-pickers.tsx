@@ -266,7 +266,14 @@ export function TimePicker({
             </Pressable>
           ))}
         </View>
-        <Pressable onPress={() => setOpen(false)} style={styles.done}>
+        <Pressable
+          // Done confirms what the dial shows: an empty field opens on 9 AM,
+          // highlighted as if chosen, so Done has to choose it (as on the web).
+          onPress={() => {
+            if (!value) emit(hour, ampm);
+            setOpen(false);
+          }}
+          style={styles.done}>
           <Text style={styles.doneText}>Done</Text>
         </Pressable>
       </Overlay>

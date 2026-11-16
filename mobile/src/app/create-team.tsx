@@ -18,6 +18,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { TEAM_FORMATS, TEAM_LEVELS } from '@/lib/team-options';
 import { categoryForGender, type GenderCategory } from '@/lib/gender';
+import { LINKED_FINANCE } from '@/lib/finance-mode';
 import { GenderCategoryPicker } from '~/components/gender-controls';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
@@ -120,21 +121,31 @@ export default function CreateTeam() {
           placeholder="Optional — who you are, when you play"
           placeholderTextColor={theme.textSecondary}
         />
-        <Text style={styles.label}>Joining fee</Text>
-        <View style={styles.feeRow}>
-          <Text style={styles.pound}>£</Text>
-          <TextInput
-            value={fee}
-            onChangeText={(v) => setFee(v.replace(/[^0-9.]/g, ''))}
-            keyboardType="decimal-pad"
-            placeholder="0 — no joining fee"
-            placeholderTextColor={theme.textSecondary}
-            style={styles.feeInput}
-          />
-        </View>
-        <Text style={styles.hint}>
-          Paid once by every player, you included, towards your pitch bookings and tournament entries.
-        </Text>
+        {LINKED_FINANCE ? (
+          // Linked finance: the joining fee is a payment request, set on Team
+          // Finance once the team exists — never teams.joining_fee_pence.
+          <Text style={styles.hint}>
+            Want a joining fee? Set it in Team finance once your team is registered.
+          </Text>
+        ) : (
+          <>
+            <Text style={styles.label}>Joining fee</Text>
+            <View style={styles.feeRow}>
+              <Text style={styles.pound}>£</Text>
+              <TextInput
+                value={fee}
+                onChangeText={(v) => setFee(v.replace(/[^0-9.]/g, ''))}
+                keyboardType="decimal-pad"
+                placeholder="0 — no joining fee"
+                placeholderTextColor={theme.textSecondary}
+                style={styles.feeInput}
+              />
+            </View>
+            <Text style={styles.hint}>
+              Paid once by every player, you included, towards your pitch bookings and tournament entries.
+            </Text>
+          </>
+        )}
         {!!error && <Text style={styles.error}>{error}</Text>}
         <Pressable onPress={submit} disabled={busy} style={[styles.primary, busy && { opacity: 0.6 }]}>
           {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Create team</Text>}
