@@ -15,11 +15,12 @@
 // presents a balance to add money to, which is what an App Store reviewer
 // reads as a digital wallet. See mobile/PORTED.md, Phase 3.
 //
-// On linked finance (lib/finance-mode.native.ts) none of that applies: there is
-// no team account to draw on. The same route answers with a PaymentIntent for
-// the buy-in plus the service fee, the leader pays it in Stripe's PaymentSheet,
-// and a second call records the entry. The server prices it, and the Stripe
-// webhook backs the second call up.
+// On linked finance (lib/finance-mode.native.ts) none of that applies: the
+// buy-in is charged to the TEAM CARD a leader saved in Team finance. The sheet
+// asks for the price first (nothing charged), the leader confirms the total
+// with the fee and the card, then it is charged. If the bank wants an
+// approval it is finished here (handleNextAction) and the entry recorded; the
+// Stripe webhook records it too. Calls are the shared lib/event-entry.ts.
 
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -31,6 +32,9 @@ import { authedPost } from '@/lib/authed-fetch';
 import { waitForCredit } from '@/lib/credit-sync';
 import { fmtFee } from '@/lib/joining-fee';
 import { LINKED_FINANCE } from '@/lib/finance-mode';
+import { finishEntry, payEntry, quoteEntry, type EntryAnswer } from '@/lib/event-entry';
+import { cardLabel } from '@/lib/team-finance';
+import { router, type Href } from 'expo-router';
 import { TEAM_CREDIT_NON_REFUNDABLE } from '@/lib/team-credit-terms';
 import { fmtKickoff } from '@/lib/match-dates';
 import type { Tournament } from '@/lib/game-feed';
@@ -66,7 +70,7 @@ export function EnterTournamentSheet({
 }) {
   const theme = useTheme();
   const styles = makeStyles(theme);
-  const { initPaymentSheet, presentPaymentSheet } = useStripe();
+  const { initPaymentSheet, presentPaymentSheet, handleNextAction } = useStripe();
   const saveCard = useSaveCardChoice(userId);
   const [stage, setStage] = useState<Stage>({ kind: 'confirm' });
   const [busy, setBusy] = useState(false);
@@ -98,83 +102,82 @@ export function EnterTournamentSheet({
   const buyIn = Math.max(0, t.pricePerTeamPence - t.inviteDiscountPence);
   const organiser = t.organiserAdminName ?? t.organiserTeamName ?? t.pitchName;
 
-  // Linked finance: the card payment that has gone through for this entry.
-  // While it is set, entering means "record what was paid for" — never a
-  // second payment.
+  // Linked finance: an approved team-card payment whose entry isn't recorded
+  // yet. While it is set, entering means "record what was paid for" — never a
+  // second charge.
   const cardIntent = useRef<string | null>(null);
+  const [needsCard, setNeedsCard] = useState(false);
+  const target = { openMatchId: t.id, teamId, teamName };
 
-  const finishCardEntry = async (): Promise<boolean> => {
-    const res = await authedPost('/api/tournaments/join', {
-      openMatchId: t.id,
-      teamId,
-      teamName,
-      paymentIntentId: cardIntent.current,
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
+  // Every answer the team-card path ends on. Returns true when entered.
+  const settle = (answer: EntryAnswer): boolean => {
+    if (answer.kind === 'entered' || answer.kind === 'processing') {
+      cardIntent.current = null;
       setStage({ kind: 'done' });
       onEntered();
       return true;
     }
-    if (data.refunded) {
-      // The entry couldn't stand (full, cancelled) and the card was refunded.
-      cardIntent.current = null;
-      setStage({ kind: 'confirm' });
-      setError(data.error ?? 'Your team could not be entered, so your card has been refunded.');
+    if (answer.kind === 'needs_card') {
+      setNeedsCard(true);
+      setError(answer.error);
       return false;
     }
-    setStage({ kind: 'waiting' });
-    setError("Your payment went through, but the entry isn't confirmed yet. Try again in a moment — you won't be charged twice.");
+    if (answer.kind === 'refused') {
+      if (answer.refunded) cardIntent.current = null;
+      if (cardIntent.current) {
+        // Paid and approved, but not recorded yet — the webhook will; retrying
+        // here only records, never charges.
+        setStage({ kind: 'waiting' });
+        setError("Your payment went through, but the entry isn't confirmed yet. Try again in a moment — you won't be charged twice.");
+      } else {
+        setError(answer.error);
+      }
+      return false;
+    }
     return false;
   };
 
-  const payEntryByCard = async (start: {
-    clientSecret: string;
-    buyInPence?: number;
-    feePence?: number;
-    totalPence?: number;
-  }): Promise<boolean> => {
-    const total = start.totalPence ?? buyIn;
-    const fee = start.feePence ?? 0;
-    const goAhead = await new Promise<boolean>((resolve) => {
-      Alert.alert(
-        `Pay ${fmtFee(total)}?`,
-        fee > 0
-          ? `${fmtFee(start.buyInPence ?? buyIn)} buy-in for ${t.title}, plus a ${fmtFee(fee)} service fee.`
-          : `The buy-in for ${t.title}.`,
-        [
-          { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
-          { text: 'Continue', onPress: () => resolve(true) },
-        ],
-        { cancelable: true, onDismiss: () => resolve(false) },
-      );
-    });
-    if (!goAhead) return false;
+  const enterWithTeamCard = async (): Promise<boolean> => {
+    setNeedsCard(false);
+    if (cardIntent.current) return settle(await finishEntry(target, cardIntent.current));
 
-    const init = await initPaymentSheet({ merchantDisplayName: 'Uniter', paymentIntentClientSecret: start.clientSecret });
-    if (init.error) {
-      setError(init.error.message);
+    const quote = await quoteEntry(target);
+    if (quote.kind !== 'quote') return settle(quote);
+    if (quote.totals.totalPence > 0) {
+      const { buyInPence, feePence, totalPence } = quote.totals;
+      const goAhead = await new Promise<boolean>((resolve) => {
+        Alert.alert(
+          `Pay ${fmtFee(totalPence)}?`,
+          `${fmtFee(buyInPence)} buy-in for ${t.title}${feePence > 0 ? `, plus a ${fmtFee(feePence)} service fee` : ''}. ` +
+            `Charged to the team card, ${cardLabel(quote.card)}.`,
+          [
+            { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+            { text: 'Pay', onPress: () => resolve(true) },
+          ],
+          { cancelable: true, onDismiss: () => resolve(false) },
+        );
+      });
+      if (!goAhead) return false;
+    }
+
+    const answer = await payEntry(target);
+    if (answer.kind !== 'needs_action') return settle(answer);
+
+    // The bank wants the leader to approve the charge.
+    const { paymentIntent, error: actionError } = await handleNextAction(answer.clientSecret);
+    if (actionError) {
+      setError(actionError.message ?? "Your bank didn't approve the payment. Nothing was charged.");
       return false;
     }
-    const present = await presentPaymentSheet();
-    if (present.error) {
-      if (present.error.code !== 'Canceled') setError(present.error.message);
-      return false;
-    }
-    // Charged. From here the entry is recorded off this payment, by this call
-    // or by the webhook — never paid for again.
-    cardIntent.current = paymentIntentIdFrom(start.clientSecret);
-    await saveCard.commit(cardIntent.current);
-    return finishCardEntry();
+    if (paymentIntent) cardIntent.current = answer.paymentIntentId;
+    return settle(await finishEntry(target, answer.paymentIntentId));
   };
 
   // One attempt at entering. Returns true when entered.
   const tryEnter = async (): Promise<boolean> => {
-    if (cardIntent.current) return finishCardEntry();
+    if (LINKED_FINANCE) return enterWithTeamCard();
     const res = await authedPost('/api/tournaments/join', { openMatchId: t.id, teamId, teamName });
     const data = await res.json().catch(() => ({}));
-    // Linked finance: the route has priced the entry and opened a payment.
-    if (res.ok && data.needsPayment && data.clientSecret) return payEntryByCard(data);
     if (res.ok) {
       setStage({ kind: 'done' });
       onEntered();
@@ -277,8 +280,9 @@ export function EnterTournamentSheet({
             <>
               {LINKED_FINANCE ? (
                 <Text style={styles.body}>
-                  You pay the buy-in by card now, to {organiser} — the next step shows the total with the service fee.
-                  Afterwards, ask your squad for their shares in Team finance → Settle match fees.
+                  The buy-in is charged to your team card and paid to {organiser}. You&apos;ll see the total with the
+                  service fee before anything is charged. Afterwards, ask your squad for their shares in Team finance →
+                  Settle match fees.
                 </Text>
               ) : (
                 <>
@@ -290,19 +294,24 @@ export function EnterTournamentSheet({
                   <Text style={styles.creditNote}>{TEAM_CREDIT_NON_REFUNDABLE}</Text>
                 </>
               )}
-              {LINKED_FINANCE && saveCard.offer && buyIn > 0 && (
-                <Pressable onPress={() => saveCard.setChecked(!saveCard.checked)} style={styles.saveRow}>
-                  <Ionicons name={saveCard.checked ? 'checkbox' : 'square-outline'} size={20} color={saveCard.checked ? theme.accent : theme.textSecondary} />
-                  <Text style={styles.saveText}>Save this card for future payments</Text>
+              {!!error && <Text style={styles.error}>{error}</Text>}
+              {needsCard && (
+                <Pressable
+                  onPress={() => {
+                    onClose();
+                    router.push('/finance' as Href);
+                  }}
+                  style={[styles.saveRow, { justifyContent: 'center' }]}>
+                  <Ionicons name="card-outline" size={18} color={theme.accentInk} />
+                  <Text style={[styles.saveText, { color: theme.accentInk }]}>Add a team card in Team finance</Text>
                 </Pressable>
               )}
-              {!!error && <Text style={styles.error}>{error}</Text>}
               <Pressable onPress={enter} disabled={busy} style={[styles.primary, busy && { opacity: 0.6 }]}>
                 {busy ? (
                   <ActivityIndicator color="#fff" />
                 ) : (
                   <Text style={styles.primaryText}>
-                    {buyIn <= 0 ? 'Enter' : LINKED_FINANCE ? 'Continue to payment' : `Enter for ${fmtFee(buyIn)}`}
+                    {buyIn <= 0 ? 'Enter' : LINKED_FINANCE ? 'Continue' : `Enter for ${fmtFee(buyIn)}`}
                   </Text>
                 )}
               </Pressable>

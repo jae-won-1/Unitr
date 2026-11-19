@@ -78,6 +78,7 @@ import {
   SetBalanceSheet,
 } from '~/components/finance-sheets';
 import { paymentIntentIdFrom, useSaveCardChoice } from '~/payments';
+import { TeamCardPanel } from '~/components/team-card-panel';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
 
@@ -341,6 +342,12 @@ export default function TeamFinance() {
                 <Text style={styles.small}>{trackedBalanceNote}</Text>
               </View>
               <AccountPanel teamId={teamId} account={account} onChanged={reload} onNotice={setNotice} />
+              <TeamCardPanel
+                teamId={teamId}
+                card={dashboard.teamCard ?? null}
+                unavailable={dashboard.teamCardUnavailable}
+                onChanged={reload}
+              />
             </>
           ) : (
             <View style={[styles.oweCard, myOwed > 0 ? styles.oweCardDue : styles.oweCardClear]}>
