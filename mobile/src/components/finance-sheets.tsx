@@ -6,9 +6,8 @@
 // web makes to /api/finance/*), so nothing here decides who may do what — the
 // routes do. Two things differ from the web on purpose:
 //
-//   • No screenshot on a new request. Picking an image needs a native module
-//     the installed builds don't have, and this app ships over-the-air. A
-//     screenshot attached on the web still shows here.
+//   • The screenshot on a new request comes from the photo library
+//     (expo-image-picker — a native module, so builds from 0.2.0 on).
 //   • Paying is not a sheet of its own: Stripe's PaymentSheet is the card
 //     form, so the Pay button hands straight to it (see app/finance.tsx).
 
@@ -46,13 +45,19 @@ import {
   type FinanceRequest,
   type RequestAction,
   type RequestMember,
+  type PhoneFile,
   type SquadMember,
 } from '@/lib/team-finance';
+import * as ImagePicker from 'expo-image-picker';
 import { DatePicker } from '~/components/date-time-pickers';
 import { fonts, radius } from '~/theme';
 import { useTheme } from '~/use-theme';
 
 type Theme = ReturnType<typeof useTheme>;
+
+// What /api/finance/requests accepts for a screenshot.
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 // ── The sheet itself ──────────────────────────────────────────────────
 export function Sheet({
@@ -362,8 +367,23 @@ export function CreateRequestSheet({
   const [dueDate, setDueDate] = useState('');
   const [picked, setPicked] = useState<Set<string>>(() => new Set(squad.map((s) => s.playerId)));
   const [captainExempt, setCaptainExempt] = useState(false);
+  const [image, setImage] = useState<PhoneFile | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // The photo library only (no camera). The server takes JPEG, PNG or WebP up
+  // to 5 MB; quality below 1 makes iOS hand back a JPEG rather than a HEIC.
+  const pickImage = async () => {
+    setError(null);
+    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+    if (picked.canceled || !picked.assets?.[0]) return;
+    const a = picked.assets[0];
+    const type = a.mimeType ?? (/\.png$/i.test(a.uri) ? 'image/png' : /\.webp$/i.test(a.uri) ? 'image/webp' : 'image/jpeg');
+    if (!IMAGE_TYPES.includes(type)) return setError('The screenshot has to be a JPEG, PNG or WebP image.');
+    if (a.fileSize != null && a.fileSize > MAX_IMAGE_BYTES) return setError('The screenshot is over 5 MB.');
+    const ext = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg';
+    setImage({ uri: a.uri, type, name: a.fileName ?? `screenshot.${ext}` });
+  };
 
   // Switching to the joining fee loads the one the team already has, so
   // "setting" it reads as changing a figure rather than starting again.
@@ -412,6 +432,7 @@ export function CreateRequestSheet({
       dueDate: dueDate || null,
       playerIds: mode === 'fee' ? undefined : Array.from(picked),
       captainExempt: mode === 'fee' ? captainExempt : undefined,
+      image,
     });
     if (failed(res)) {
       setError(res.error);
@@ -526,6 +547,23 @@ export function CreateRequestSheet({
           Your team receives {pounds(amountPence)} each{recipients > 1 ? `, ${pounds(amountPence * recipients)} in all` : ''}.
         </Text>
       )}
+
+      <View>
+        <Text style={styles.label}>Screenshot (optional)</Text>
+        {image ? (
+          <View>
+            <Image source={{ uri: image.uri }} alt="Screenshot to attach" contentFit="contain" style={styles.image} />
+            <Pressable onPress={() => setImage(null)} style={styles.removeImage} hitSlop={6}>
+              <Text style={styles.removeImageText}>Remove</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable onPress={() => void pickImage()} style={styles.addImage}>
+            <Ionicons name="image-outline" size={16} color={theme.textSecondary} />
+            <Text style={styles.addImageText}>Add a screenshot — a receipt, a quote, the kit</Text>
+          </Pressable>
+        )}
+      </View>
 
       {mode === 'fee' ? (
         <View style={{ gap: 10 }}>
@@ -717,6 +755,30 @@ const makeStyles = (theme: Theme) =>
     error: { color: theme.danger, fontFamily: fonts.medium, fontSize: 12 },
     link: { fontFamily: fonts.semibold, fontSize: 12 },
     image: { width: '100%', height: 220, borderRadius: radius.btn, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.panel },
+    addImage: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      borderWidth: 1,
+      borderStyle: 'dashed',
+      borderColor: theme.border,
+      borderRadius: radius.btn,
+      paddingVertical: 16,
+    },
+    addImageText: { color: theme.textSecondary, fontFamily: fonts.semibold, fontSize: 12 },
+    removeImage: {
+      position: 'absolute',
+      top: 8,
+      right: 8,
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: radius.pill,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+    },
+    removeImageText: { color: theme.textPrimary, fontFamily: fonts.bold, fontSize: 11 },
     primary: { backgroundColor: theme.accent, borderRadius: radius.btn, paddingVertical: 14, alignItems: 'center' },
     primaryText: { color: '#fff', fontFamily: fonts.bold, fontSize: 14 },
     secondary: { borderColor: theme.border, borderWidth: 1, borderRadius: radius.btn, paddingVertical: 10, alignItems: 'center', backgroundColor: theme.surface },

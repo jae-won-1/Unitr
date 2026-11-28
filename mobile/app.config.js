@@ -6,7 +6,8 @@
 module.exports = {
   name: 'Uniter',
   slug: 'uniter',
-  version: '0.1.0',
+  // 0.2.0 (28 Nov 2026): expo-image-picker, for a payment request's screenshot.
+  version: '0.2.0',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'uniter',
@@ -45,6 +46,10 @@ module.exports = {
       foregroundImage: './assets/images/android-icon-foreground.png',
     },
     predictiveBackGestureEnabled: false,
+    // expo-image-picker adds these; its library picker uses Android's system
+    // photo picker, which needs neither, and Play asks apps holding them to
+    // justify broad storage access.
+    blockedPermissions: ['android.permission.READ_EXTERNAL_STORAGE', 'android.permission.WRITE_EXTERNAL_STORAGE'],
   },
   web: {
     output: 'static',
@@ -63,6 +68,16 @@ module.exports = {
       },
     ],
     'expo-font',
+    [
+      'expo-image-picker',
+      {
+        // The library only: a leader attaches a receipt or quote to a payment
+        // request. No camera, no microphone.
+        photosPermission: 'Uniter lets you attach a screenshot, such as a receipt, to a payment request you send your squad.',
+        cameraPermission: false,
+        microphonePermission: false,
+      },
+    ],
     [
       '@stripe/stripe-react-native',
       {

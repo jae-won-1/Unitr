@@ -17,8 +17,7 @@ import { useTheme } from '~/use-theme';
 
 const WARNING =
   'You leave your squad, your saved card is removed and your profile is erased. This can’t be undone.\n\n' +
-  'Payment records stay, because Uniter has to keep them — and anything you still owe your team stays owed. ' +
-  'Team credit isn’t refunded.';
+  'Payment records stay, because Uniter has to keep them — and anything you still owe your team stays owed.';
 
 export function DeleteAccountButton({ userId }: { userId: string }) {
   const theme = useTheme();
@@ -43,7 +42,7 @@ export function DeleteAccountButton({ userId }: { userId: string }) {
   };
 
   const teamNote = check?.closesTeam
-    ? `\n\nNobody else is in ${check.closesTeam.name}, so the team closes too. Any credit left in it is lost.`
+    ? `\n\nNobody else is in ${check.closesTeam.name}, so the team closes too.`
     : '';
 
   const ask = () =>

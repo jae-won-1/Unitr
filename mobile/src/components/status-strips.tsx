@@ -5,22 +5,21 @@
 //   player    → games the captain still needs an answer on
 //   captain   → the same availability list (a captain is a squad member too,
 //               and owes an answer like anyone else), plus join requests to
-//               approve, squad suggestions to review, and the team's credit.
+//               approve, squad suggestions to review, and Team finance.
 //
 // The availability list is loadUpcomingEvents + loadSquadAnswers, both shared.
 // loadSquadAnswers returning WHO answered rather than just how many is what
 // lets "3 available · 1 out" expand into names in place — one query either way,
 // the names ride along with the count rather than being fetched on the tap.
 //
-// Any squad member who owes money — joining fee, or their share of games
-// already played — gets a "You owe" strip that opens PaySheet, and the same
-// sheet is one tap away from a greyed Available button. The captain's
-// team-credit tile stays read-only: managing the team's money is the captain
-// control panel (Phase 4), and paying what YOU owe is worded around what it's
-// for, not around a balance (see pay-sheet.tsx for why).
+// Any squad member with an unpaid payment request gets a "You owe" strip that
+// opens Team finance, where it is paid; the same screen is one tap away from a
+// greyed Available button. A leader's Team money row is one Team finance
+// button — requests, who has paid, the bank account, the team card and Settle
+// match fees all live there (docs/PAYMENT_PIVOT.md; there is no team credit).
 
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, type Href } from 'expo-router';
 
@@ -34,16 +33,11 @@ import {
   type ConfirmStatus,
 } from '@/lib/event-availability';
 import { useAvailabilityGate, owedSummary } from '@/lib/availability-gate';
-import { useMyDues } from '@/lib/dues';
-import { fmtFee, useJoiningFee } from '@/lib/joining-fee';
+import { fmtFee } from '@/lib/joining-fee';
 import { fmtKickoff } from '@/lib/match-dates';
-import { PaySheet } from '~/components/pay-sheet';
 import { PollSheet } from '~/components/poll-sheet';
 import { CaptainPollSheet } from '~/components/captain-poll-sheet';
-import { TopUpSheet } from '~/components/top-up-sheet';
-import { TOP_UP } from '~/store-review';
 import { useAvailabilityPoll } from '@/lib/availability-poll';
-import { LINKED_FINANCE } from '@/lib/finance-mode';
 import { useOwed } from '@/lib/use-owed';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
@@ -60,8 +54,8 @@ export function StatusStrips({
   userId: string;
   teamId: string | null;
   isCaptain: boolean;
-  /** Bumped by Home on pull-to-refresh and on returning to the tab. Team
-   *  credit moves from other screens and other devices, and nothing here
+  /** Bumped by Home on pull-to-refresh and on returning to the tab. Payments
+   *  land from other screens and other devices, and nothing here
    *  would otherwise notice. */
   refreshKey?: number;
 }) {
@@ -72,22 +66,14 @@ export function StatusStrips({
   const [answers, setAnswers] = useState<Record<string, SquadAnswers>>({});
   const [joinRequests, setJoinRequests] = useState(0);
   const [suggestions, setSuggestions] = useState(0);
-  const [credit, setCredit] = useState<number | null>(null);
   // The captain's poll tile: how many of the squad have answered the live poll.
   const [pollReplies, setPollReplies] = useState(0);
   const [squadSize, setSquadSize] = useState(0);
   const [myPending, setMyPending] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const { dues, owedPence: duesOwed, reload: reloadDues } = useMyDues(teamId, userId);
-  const { owedPence: feeOwed, reload: reloadFee } = useJoiningFee(teamId, userId);
-  const [payOpen, setPayOpen] = useState(false);
-  // Linked finance (lib/finance-mode.native.ts): what's owed is unpaid payment
-  // requests, paid on the Team Finance screen. useOwed asks nothing on credit.
+  // What's owed is unpaid payment requests, paid on the Team Finance screen.
   const fin = useOwed(teamId);
-  const openPay = () => {
-    if (LINKED_FINANCE) router.push('/finance' as Href);
-    else setPayOpen(true);
-  };
+  const openPay = () => router.push('/finance' as Href);
   // The captain's live poll — proposed dates, as opposed to games already
   // committed to (those are the per-game answers further down).
   const { request: poll, myAnswer: pollAnswer, reload: reloadPoll } = useAvailabilityPoll(teamId, userId);
@@ -97,9 +83,9 @@ export function StatusStrips({
   // live in it. `voteFromSheet` sends the captain back to it after voting.
   const [captainSheet, setCaptainSheet] = useState<'status' | 'create' | null>(null);
   const [voteFromSheet, setVoteFromSheet] = useState(false);
-  const [topUpOpen, setTopUpOpen] = useState(false);
-  // Bumped after the pay sheet closes so each EventAnswer remounts and
-  // re-reads its availability gate — a payment is exactly what lifts it.
+  // Bumped on every refresh (Home bumps refreshKey on returning from Team
+  // finance) so each EventAnswer remounts and re-reads its availability gate —
+  // a payment is exactly what lifts it.
   const [gateKey, setGateKey] = useState(0);
 
   const load = useCallback(async () => {
@@ -147,14 +133,6 @@ export function StatusStrips({
         .eq('team_id', teamId);
       setSuggestions(sg.error ? 0 : (sg.count ?? 0));
 
-      const cr = await supabase
-        .from('team_credits')
-        .select('balance_pence, reserved_pence')
-        .eq('team_id', teamId)
-        .maybeSingle();
-      const row = cr.data as { balance_pence?: number; reserved_pence?: number } | null;
-      setCredit(row ? (row.balance_pence ?? 0) - (row.reserved_pence ?? 0) : null);
-
       // Squad = approved members + the captain, who has no team_members row.
       const sq = await supabase
         .from('team_members')
@@ -175,10 +153,9 @@ export function StatusStrips({
   useEffect(() => {
     if (refreshKey === 0) return;
     void load();
-    void reloadDues();
-    void reloadFee();
     void reloadPoll();
     void fin.reload();
+    setGateKey((k) => k + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new key should trigger this
   }, [refreshKey]);
 
@@ -215,18 +192,11 @@ export function StatusStrips({
   }
 
   const unanswered = events.filter((e) => e.myStatus === 'pending');
-  const owed = LINKED_FINANCE
-    ? fin.feeOwedPence + fin.duesOwedPence + fin.otherOwedPence
-    : feeOwed + duesOwed;
-  const owedLine = LINKED_FINANCE
-    ? fin.feeOwedPence + fin.duesOwedPence > 0
+  const owed = fin.feeOwedPence + fin.duesOwedPence + fin.otherOwedPence;
+  const owedLine =
+    fin.feeOwedPence + fin.duesOwedPence > 0
       ? 'Pay in Team finance to vote available for games'
-      : 'Open Team finance to pay'
-    : feeOwed > 0 && duesOwed > 0
-      ? `Joining fee and your share of ${dues.length} game${dues.length === 1 ? '' : 's'}`
-      : feeOwed > 0
-        ? 'Your joining fee'
-        : `Your share of ${dues.length} game${dues.length === 1 ? '' : 's'} already played`;
+      : 'Open Team finance to pay';
 
   // The web tile's badge: the captain's own missing vote outranks the squad
   // count, because it's the one number on the tile they can fix right now.
@@ -241,14 +211,6 @@ export function StatusStrips({
         ? { label: `${squadSize - pollReplies} left`, warn: true }
         : { label: 'Complete', warn: false };
 
-  const closePay = () => {
-    setPayOpen(false);
-    void reloadDues();
-    void reloadFee();
-    setGateKey((k) => k + 1);
-    void load();
-  };
-
   return (
     <View style={styles.wrap}>
       {owed > 0 && (
@@ -262,12 +224,9 @@ export function StatusStrips({
         </Pressable>
       )}
 
-      {/* The web captain Home's money row and poll tile, in the same order.
-          Payment Status — ticking who has paid — stays on the web for now,
-          greyed rather than hidden. */}
-      {/* Linked finance, a squad player with nothing owing: still a way in,
-          to see what they've paid. (Owing, the red strip above is the way in.) */}
-      {LINKED_FINANCE && !isCaptain && owed === 0 && (
+      {/* A squad player with nothing owing: still a way in, to see what
+          they've paid. (Owing, the red strip above is the way in.) */}
+      {!isCaptain && owed === 0 && (
         <Pressable onPress={() => router.push('/finance' as Href)} style={[styles.strip, styles.stripPoll]}>
           <Ionicons name="wallet-outline" size={18} color={theme.accentInk} />
           <View style={styles.stripBody}>
@@ -281,59 +240,28 @@ export function StatusStrips({
       {isCaptain && (
         <View>
           <Text style={styles.sectionTitle}>Team money</Text>
-          {LINKED_FINANCE ? (
-            // The four credit pills become one button, as on the web: requests,
-            // who has paid, the bank account and Settle match fees all live
-            // on the Team Finance screen.
-            <Pressable onPress={() => router.push('/finance' as Href)} style={[styles.card, styles.pollTile, { marginTop: 0 }]}>
-              <View style={[styles.pollIcon, { backgroundColor: theme.accent }]}>
-                <Ionicons name="wallet-outline" size={20} color="#fff" />
-              </View>
-              <View style={styles.stripBody}>
-                <Text style={styles.pollTitle}>Team finance</Text>
-                <Text style={styles.stripSub}>
-                  {fin.openRequests > 0
-                    ? `${fin.openRequests} request${fin.openRequests === 1 ? '' : 's'} still being paid`
-                    : 'Ask the squad for money, see who has paid'}
-                </Text>
-              </View>
-              {fin.openRequests > 0 && (
-                <View style={[styles.pollBadge, styles.pollBadgeWarn]}>
-                  <Text style={[styles.pollBadgeText, { color: '#B45309' }]}>{fin.openRequests} open</Text>
-                </View>
-              )}
-              <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />
-            </Pressable>
-          ) : (
-          <View style={styles.moneyGrid}>
-            {/* The web's credits pill + "+ Top Up" (TOP_UP, src/store-review.ts). */}
-            <View style={styles.moneyRow}>
-              <View style={[styles.moneyBtn, !TOP_UP && styles.moneyWide]}>
-                <Ionicons name="wallet-outline" size={16} color={theme.accentInk} />
-                <Text style={styles.moneyValue}>{credit != null ? fmtFee(Math.max(0, credit)) : '—'}</Text>
-                <Text style={styles.moneyHint}>available</Text>
-              </View>
-              {TOP_UP && (
-                <Pressable onPress={() => setTopUpOpen(true)} style={[styles.moneyBtn, styles.topUp]}>
-                  <Text style={styles.topUpText}>+ Top Up</Text>
-                </Pressable>
-              )}
+          {/* One button, as on the web: requests, who has paid, the bank
+              account, the team card and Settle match fees all live on the
+              Team Finance screen. */}
+          <Pressable onPress={() => router.push('/finance' as Href)} style={[styles.card, styles.pollTile, { marginTop: 0 }]}>
+            <View style={[styles.pollIcon, { backgroundColor: theme.accent }]}>
+              <Ionicons name="wallet-outline" size={20} color="#fff" />
             </View>
-            <View style={styles.moneyRow}>
-              <Pressable
-                onPress={() =>
-                  Alert.alert('Payment Status', 'Marking who has paid is on the web app for now.')
-                }
-                style={[styles.moneyBtn, styles.moneyOff]}>
-                <Text style={[styles.moneyText, { color: theme.textSecondary }]}>Payment Status</Text>
-              </Pressable>
-              <Pressable onPress={() => router.push('/settle')} style={styles.moneyBtn}>
-                <Text style={styles.moneyText}>Settle Payments</Text>
-              </Pressable>
+            <View style={styles.stripBody}>
+              <Text style={styles.pollTitle}>Team finance</Text>
+              <Text style={styles.stripSub}>
+                {fin.openRequests > 0
+                  ? `${fin.openRequests} request${fin.openRequests === 1 ? '' : 's'} still being paid`
+                  : 'Ask the squad for money, see who has paid'}
+              </Text>
             </View>
-          </View>
-          )}
-
+            {fin.openRequests > 0 && (
+              <View style={[styles.pollBadge, styles.pollBadgeWarn]}>
+                <Text style={[styles.pollBadgeText, { color: '#B45309' }]}>{fin.openRequests} open</Text>
+              </View>
+            )}
+            <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />
+          </Pressable>
           <Pressable
             onPress={() => setCaptainSheet(poll || events.length > 0 ? 'status' : 'create')}
             style={[styles.card, styles.pollTile]}>
@@ -430,7 +358,6 @@ export function StatusStrips({
         </View>
       )}
 
-      <PaySheet visible={payOpen} teamId={teamId} userId={userId} onClose={closePay} />
       {poll && (
         <PollSheet
           visible={pollOpen}
@@ -450,22 +377,6 @@ export function StatusStrips({
             setPollOpen(false);
             setVoteFromSheet(false);
             openPay();
-          }}
-        />
-      )}
-      {isCaptain && TOP_UP && !LINKED_FINANCE && (
-        <TopUpSheet
-          visible={topUpOpen}
-          teamId={teamId}
-          userId={userId}
-          availablePence={credit ?? 0}
-          onClose={(paid) => {
-            setTopUpOpen(false);
-            if (paid) {
-              // A top-up pays the joining fee down first, which can lift the
-              // availability gate — the same refresh as closing the pay sheet.
-              closePay();
-            }
           }}
         />
       )}
@@ -666,27 +577,6 @@ const makeStyles = (theme: ReturnType<typeof useTheme>) =>
       marginTop: 8,
       marginBottom: 10,
     },
-    moneyGrid: { gap: 8 },
-    moneyRow: { flexDirection: 'row', gap: 8 },
-    moneyBtn: {
-      flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 6,
-      backgroundColor: theme.surface,
-      borderColor: theme.border,
-      borderWidth: 1,
-      borderRadius: radius.pill,
-      paddingVertical: 13,
-    },
-    moneyWide: { flex: 1 },
-    topUp: { backgroundColor: theme.accent, borderColor: theme.accent },
-    topUpText: { color: '#fff', fontFamily: fonts.bold, fontSize: 14 },
-    moneyOff: { opacity: 0.55 },
-    moneyValue: { color: theme.textPrimary, fontFamily: fonts.bold, fontSize: 15 },
-    moneyHint: { color: theme.textSecondary, fontFamily: fonts.regular, fontSize: 13 },
-    moneyText: { color: theme.textPrimary, fontFamily: fonts.bold, fontSize: 14 },
     pollTile: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14 },
     pollIcon: {
       width: 40,

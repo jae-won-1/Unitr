@@ -53,7 +53,7 @@ export default function Home() {
   // Keyed on the user id, which doesn't change when the player's team does —
   // see the same note on My Team.
   // Team Money and the feed re-read on these: refreshKey on every return to
-  // Home (a challenge or top-up elsewhere moves the balance), feedKey only on
+  // Home (paying in Team finance lifts what is owed), feedKey only on
   // pull-to-refresh, since remounting the feed resets its type and date.
   const [refreshKey, setRefreshKey] = useState(0);
   const [feedKey, setFeedKey] = useState(0);

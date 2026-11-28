@@ -1,9 +1,9 @@
 // Register your team — the mobile port of app/my-team/create/page.tsx.
 //
-// The same single insert into teams, with the caller as captain; the database
-// triggers that hang off it (the captain's own joining-fee copy and its bell
-// notification) fire unchanged. Like the web, a missing joining-fee column
-// degrades to creating the team without one.
+// The same single insert into teams, with the caller as captain. No joining
+// fee is asked here: on the phone it is a payment request, set on Team
+// Finance once the team exists — never teams.joining_fee_pence, whose
+// triggers belong to team credit.
 //
 // The web page reloads the whole document afterwards so the captain role is
 // picked up. On a phone that's a session refresh: RoleContext only
@@ -18,7 +18,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { TEAM_FORMATS, TEAM_LEVELS } from '@/lib/team-options';
 import { categoryForGender, type GenderCategory } from '@/lib/gender';
-import { LINKED_FINANCE } from '@/lib/finance-mode';
 import { GenderCategoryPicker } from '~/components/gender-controls';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
@@ -32,7 +31,6 @@ export default function CreateTeam() {
   const [level, setLevel] = useState('');
   const [format, setFormat] = useState('');
   const [description, setDescription] = useState('');
-  const [fee, setFee] = useState('');
   // Men's or women's: which events the team can enter and which games it
   // posts. Starts on the captain's own answer; prefer-not-to-say picks.
   const [genderCategory, setGenderCategory] = useState<GenderCategory | null>(null);
@@ -53,8 +51,6 @@ export default function CreateTeam() {
     setError(null);
     if (!name.trim() || !location.trim() || !level || !format || !genderCategory) return setError('Please fill in all required fields.');
     if (!user) return setError('You must be signed in to create a team.');
-    const feePence = fee ? Math.round(parseFloat(fee) * 100) : 0;
-    if (!Number.isFinite(feePence) || feePence < 0) return setError('Joining fee must be a positive amount, or empty for none.');
 
     setBusy(true);
     // A column whose migration hasn't been run is dropped and the team made
@@ -66,11 +62,10 @@ export default function CreateTeam() {
       format,
       description: description.trim(),
       captain_id: user.id,
-      joining_fee_pence: feePence,
       gender_category: genderCategory,
     };
     let { error: insertError } = await supabase.from('teams').insert(row);
-    for (const optional of ['gender_category', 'joining_fee_pence']) {
+    for (const optional of ['gender_category']) {
       if (insertError && insertError.message.includes(optional)) {
         delete row[optional];
         ({ error: insertError } = await supabase.from('teams').insert(row));
@@ -121,31 +116,9 @@ export default function CreateTeam() {
           placeholder="Optional — who you are, when you play"
           placeholderTextColor={theme.textSecondary}
         />
-        {LINKED_FINANCE ? (
-          // Linked finance: the joining fee is a payment request, set on Team
-          // Finance once the team exists — never teams.joining_fee_pence.
-          <Text style={styles.hint}>
-            Want a joining fee? Set it in Team finance once your team is registered.
-          </Text>
-        ) : (
-          <>
-            <Text style={styles.label}>Joining fee</Text>
-            <View style={styles.feeRow}>
-              <Text style={styles.pound}>£</Text>
-              <TextInput
-                value={fee}
-                onChangeText={(v) => setFee(v.replace(/[^0-9.]/g, ''))}
-                keyboardType="decimal-pad"
-                placeholder="0 — no joining fee"
-                placeholderTextColor={theme.textSecondary}
-                style={styles.feeInput}
-              />
-            </View>
-            <Text style={styles.hint}>
-              Paid once by every player, you included, towards your pitch bookings and tournament entries.
-            </Text>
-          </>
-        )}
+        <Text style={styles.hint}>
+          Want a joining fee? Set it in Team finance once your team is registered.
+        </Text>
         {!!error && <Text style={styles.error}>{error}</Text>}
         <Pressable onPress={submit} disabled={busy} style={[styles.primary, busy && { opacity: 0.6 }]}>
           {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Create team</Text>}

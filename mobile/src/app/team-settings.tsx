@@ -4,9 +4,10 @@
 // For the captain and co-captains (loadLeadership().canManage). Everything that
 // writes is shared and unchanged: saveTeamDetails / loadTeamDetails and the
 // option lists (lib/team-options.ts), the invite-code RPCs, setCoCaptain and
-// loadSquadForAppointment (lib/team-leadership.ts), and the joining fee is the
-// same single update to teams.joining_fee_pence — whose trigger moves the whole
-// squad (and the captain) onto the new fee, exactly as on the web.
+// loadSquadForAppointment (lib/team-leadership.ts). The joining fee is a
+// payment request set on Team Finance (the phone has no team credit), so this
+// page only points there — writing teams.joining_fee_pence would fire the
+// team-credit triggers and tell the squad to top up.
 //
 // Two differences from the web, both forced by the platform:
 //   • the invite link is built from the website's address, not
@@ -40,7 +41,6 @@ import {
 } from '@/lib/team-leadership';
 import { TEAM_FORMATS, TEAM_LEVELS, loadTeamDetails, saveTeamDetails, teamFormats } from '@/lib/team-options';
 import { handOverTeam } from '@/lib/hand-over-team';
-import { LINKED_FINANCE } from '@/lib/finance-mode';
 import { hardNavigate } from '@/lib/hard-navigate';
 import { rowCategory, type GenderCategory } from '@/lib/gender';
 import { GenderCategoryPicker } from '~/components/gender-controls';
@@ -113,17 +113,10 @@ export default function TeamSettings() {
               </Text>
             </View>
           )}
-          {LINKED_FINANCE ? (
-            // Linked finance: the joining fee is a payment request, set and
-            // tracked on Team Finance. Writing teams.joining_fee_pence here
-            // would fire the team-credit triggers and tell the squad to top up.
-            <Pressable onPress={() => router.push('/finance' as Href)} style={styles.card}>
-              <Text style={styles.cardTitle}>Joining fee</Text>
-              <Text style={styles.cardBody}>Set or change it in Team finance — tap + there and choose Joining fee.</Text>
-            </Pressable>
-          ) : (
-            <JoiningFee teamId={teamId} styles={styles} theme={theme} />
-          )}
+          <Pressable onPress={() => router.push('/finance' as Href)} style={styles.card}>
+            <Text style={styles.cardTitle}>Joining fee</Text>
+            <Text style={styles.cardBody}>Set or change it in Team finance — tap + there and choose Joining fee.</Text>
+          </Pressable>
         </>
       )}
     </ScrollView>
@@ -386,7 +379,7 @@ function CoCaptains({ teamId, styles, theme }: { teamId: string; styles: Styles;
   const handOver = (row: CoCaptainRow) =>
     Alert.alert(
       `Make ${row.name} captain?`,
-      'They take over the team, its credit and its fixtures, and appoint the co-captains from now on. You stay in the squad as a player. Only they can hand it back.',
+      'They take over the team and its fixtures, and appoint the co-captains from now on. You stay in the squad as a player. Only they can hand it back.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -442,75 +435,6 @@ function CoCaptains({ teamId, styles, theme }: { teamId: string; styles: Styles;
         ))
       )}
       {!!error && <Text style={styles.error}>{error}</Text>}
-    </View>
-  );
-}
-
-function JoiningFee({ teamId, styles, theme }: { teamId: string; styles: Styles; theme: Theme }) {
-  const [value, setValue] = useState('');
-  const [loaded, setLoaded] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    void supabase
-      .from('teams')
-      .select('joining_fee_pence')
-      .eq('id', teamId)
-      .maybeSingle()
-      .then(({ data }) => {
-        const pence = (data as { joining_fee_pence?: number } | null)?.joining_fee_pence ?? 0;
-        setValue(pence > 0 ? (pence / 100).toFixed(2).replace(/\.00$/, '') : '');
-        setLoaded(true);
-      });
-  }, [teamId]);
-
-  const pence = value ? Math.round(parseFloat(value) * 100) : 0;
-  const valid = Number.isFinite(pence) && pence >= 0;
-
-  const save = async () => {
-    if (!valid) return;
-    setSaving(true);
-    setSaved(false);
-    setError(null);
-    const { error: err } = await supabase.from('teams').update({ joining_fee_pence: pence }).eq('id', teamId);
-    setSaving(false);
-    if (err) {
-      setError(/joining_fee_pence/.test(err.message) ? "The joining fee isn't set up on this database yet." : "Couldn't save the joining fee. Please try again.");
-      return;
-    }
-    setSaved(true);
-  };
-
-  if (!loaded) return null;
-
-  return (
-    <View style={styles.card}>
-      <Text style={styles.cardTitle}>Joining fee</Text>
-      <View style={styles.feeRow}>
-        <Text style={styles.pound}>£</Text>
-        <TextInput
-          value={value}
-          onChangeText={(v) => {
-            setSaved(false);
-            setValue(v.replace(/[^0-9.]/g, ''));
-          }}
-          keyboardType="decimal-pad"
-          placeholder="0 — no joining fee"
-          placeholderTextColor={theme.textSecondary}
-          style={styles.feeInput}
-        />
-      </View>
-      <Text style={styles.cardBody}>
-        Paid once by every player, towards your pitch bookings and tournament entries. Changing it changes
-        what the whole squad owes — players you already have move onto the new fee, keeping whatever
-        they&apos;ve paid. You owe it too.
-      </Text>
-      {!!error && <Text style={styles.error}>{error}</Text>}
-      <Pressable onPress={save} disabled={!valid || saving} style={[styles.primary, (!valid || saving) && { opacity: 0.5 }]}>
-        {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{saved ? 'Saved ✓' : 'Save joining fee'}</Text>}
-      </Pressable>
     </View>
   );
 }
