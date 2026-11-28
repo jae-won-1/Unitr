@@ -35,13 +35,18 @@ export default function PrivacyPage() {
           the card&rsquo;s brand and last four digits (so you can recognise it), and a record of
           what you paid, when and for what — including your team&rsquo;s credit balance and its
           history.</>,
+        <><strong>Screenshots you attach:</strong> if a team leader attaches an image to a payment
+          request (a receipt or a quote, say), we store it and show it to the team&rsquo;s leaders and
+          the players the request was sent to. On the phone it is picked from your photo library only when you choose
+          one.</>,
         <><strong>Technical information:</strong> what our servers and our hosting providers log
           when you use the app, such as your IP address, device or browser type and the time of a
           request, kept for security and to fix faults.</>,
       ]} />
       <p>
         We do not use advertising, we do not sell your information, and we do not track you
-        across other apps or websites. The apps do not collect your location, contacts or photos.
+        across other apps or websites. The apps do not collect your location or contacts, and see
+        your photos only when you pick one to attach.
       </p>
 
       <H2>Why we use it</H2>

@@ -17,9 +17,10 @@ touches money or the store build.
 **Team credit is being replaced** (user, 10 Nov 2026) by linked team accounts,
 a team card and payment requests, so that Uniter holds no money; the store
 release waits for it. `docs/PAYMENT_PIVOT.md` is that plan. Team Finance and
-event entry by card are built on both apps behind a switch that is off (see
-Linked finance below) — the payment sections of this file describe the code
-as it runs today, on credit.
+event entry by card are built on both apps; the web and server keep them
+behind a switch that is off, and the phone runs them only (no credit, 28 Nov —
+see Linked finance below). The payment sections of this file describe the
+server as it runs today, on credit.
 
 A football platform providing: player-team matching, matchmaking, pitch booking, and a
 stats/video social space.
@@ -823,12 +824,15 @@ The replacement for team credit, built complete behind `lib/finance-mode.ts`
 running two pots for live teams. **Off, nothing below is reachable**: the
 screens fall back to the credit ones and every `/api/finance/*` route answers
 503. `docs/PAYMENT_PIVOT.md` has the plan, what is built and what is left.
-**Two switches, changed together:** `NEXT_PUBLIC_FINANCE_MODE` on the server
-and web, `EXPO_PUBLIC_FINANCE_MODE` on the phone (`lib/finance-mode.native.ts`).
-The phone's update must be out **before** the server's switch goes on: an older
-phone build reads the join route's "now pay" answer as "entered". Booking a
-pitch and friendlies still spend credit, so the switch can only go on while
-those are off (the phone's v1 scope) or once they are rebuilt.
+**The phone has no switch: it runs linked finance only** (user, 28 Nov —
+`lib/finance-mode.native.ts` is `true`). No Top Up, no credit balance, no
+credit pay sheet or Settle Payments; every money surface is Team finance. So a
+phone build from 0.2.0 on needs the **server's** switch
+(`NEXT_PUBLIC_FINANCE_MODE=linked`) on before it reaches anyone: on credit,
+`/api/finance/*` answers 503 and `/api/tournaments/join` refuses a quote or a
+card finish rather than debit credit. Booking a pitch and friendlies still
+spend credit on the server, so it can only go on while those are off on the
+web too, or once they are rebuilt; on the phone they are off (v1 scope).
 
 **The team card pays for event entries** (user, 19 Nov). A leader saves a card
 for the team in Team finance (`/api/finance/team-card`,
@@ -859,11 +863,12 @@ that payment** (`refundEventEntryToCard`), so it goes back to the team card.
 The fee (`lib/payment-fee.ts`) applies to entries, Uniter's own included
 (user, 19 Nov).
 
-**On the phone** the same screens exist behind its switch: `finance.tsx` and
-`finance-sheets.tsx` (paying through Stripe's PaymentSheet; the bank account
-linked on Stripe's hosted page in the in-app browser, returning through
-`/api/finance/app-return`, which only hands back to the app's own link).
-A request's screenshot can't be attached from the phone yet.
+**On the phone** the same screens: `finance.tsx` and `finance-sheets.tsx`
+(paying through Stripe's PaymentSheet; the bank account linked on Stripe's
+hosted page in the in-app browser, returning through
+`/api/finance/app-return`, which only hands back to the app's own link). A
+request's screenshot is picked from the photo library (`expo-image-picker`,
+native — builds from app version 0.2.0).
 
 **Uniter holds no money.** A leader links the team's bank account through
 Stripe (an Express Connect account, `team_finance_accounts`, one row per

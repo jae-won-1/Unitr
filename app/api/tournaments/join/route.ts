@@ -191,6 +191,17 @@ export async function POST(req: NextRequest) {
     // Linked finance: no credit to debit — the buy-in is paid by card.
     if (LINKED_FINANCE) return await enterByCard(userId, body);
 
+    // A card-entry call (a quote, or finishing a card payment) reaching a
+    // server still on credit. The phone runs linked finance only, so its first
+    // call is always a quote: debiting credit here would charge the team
+    // without the leader ever seeing a price.
+    if (body.quote || body.paymentIntentId) {
+      return NextResponse.json(
+        { error: "Entering by team card isn't switched on yet. Nothing was charged." },
+        { status: 409 },
+      );
+    }
+
     // 1) Load the tournament listing.
     const { data: om } = await adminSupabase
       .from("open_matches")

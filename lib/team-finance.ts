@@ -253,8 +253,12 @@ export type NewRequest = {
   captainExempt?: boolean;
   matchId?: string | null;
   openMatchId?: string | null;
-  image?: Blob | null;
+  /** A Blob on the web; on the phone, React Native's file shape, which its
+   *  FormData uploads as a file. */
+  image?: Blob | PhoneFile | null;
 };
+
+export type PhoneFile = { uri: string; name: string; type: string };
 
 export async function createRequest(r: NewRequest): Promise<{ requestId: string } | Failed> {
   // append, not set: React Native's FormData has no set(), and on a fresh
@@ -271,7 +275,9 @@ export async function createRequest(r: NewRequest): Promise<{ requestId: string 
   if (r.kind === "joining_fee") form.append("captainExempt", r.captainExempt ? "true" : "false");
   if (r.matchId) form.append("matchId", r.matchId);
   if (r.openMatchId) form.append("openMatchId", r.openMatchId);
-  if (r.image) form.append("image", r.image);
+  // The cast is for the web's typings; React Native's append takes the
+  // { uri, name, type } object as it is.
+  if (r.image) form.append("image", r.image as Blob);
   return read<{ requestId: string }>(await authedPostForm("/api/finance/requests", form));
 }
 
