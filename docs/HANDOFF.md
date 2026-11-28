@@ -19,7 +19,40 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   The phone keeps one Members list with join requests on top; Scout and
   Watchlist have no phone screen (the Transfer Market is its own screen).
 
-## Latest — 2026-11-19, Claude Code: the team card
+## Latest — 2026-11-28, Claude Code: the phone drops team credit
+
+User: "we're not going to be using team credits anymore — implement the new
+payment system on the phone". Committed on `mobile` (not pushed, no build, no
+OTA); the shared part cherry-picked to `main` (not pushed).
+
+- **Phone is linked-finance only**: `lib/finance-mode.native.ts` is `true`.
+  Gone from the phone: Top Up and the credit balance on Home, `pay-sheet.tsx`
+  (credit dues), `settle.tsx` (credit Settle Payments — replaced by Team
+  finance → Settle match fees), the credit branch of the entry sheet, the
+  joining-fee writers in Team Settings / Register Team, credit wording in
+  Delete account. `top-up-sheet.tsx` stays only for Challenge and Book a
+  Pitch, which still spend credit on the server and are off in v1.
+- **Screenshot on a payment request** from the photo library
+  (`expo-image-picker`). Native: **app version bumped 0.1.0 → 0.2.0**, so it
+  needs an EAS build, not an OTA. Android's storage permissions are blocked
+  (system photo picker). `NewRequest.image` in `lib/team-finance.ts` also
+  takes `{ uri, name, type }`.
+- **Shared (`main`)**: `/api/tournaments/join` on credit now refuses a
+  `quote` / `paymentIntentId` call (409, nothing charged) — so a linked phone
+  against a credit server can't debit credit unseen. Privacy policy gains a
+  screenshots line (it said the apps never collect photos).
+- **Release order changed** — `docs/PAYMENT_PIVOT.md` → Switching on: run the
+  SQL; hide/rebuild web pitch booking + friendlies and update terms/privacy for
+  linked finance; set `NEXT_PUBLIC_FINANCE_MODE=linked` in Vercel; then build
+  and ship phone 0.2.0. Old 0.1.0 tester phones break against a linked server
+  until they update.
+- Checked: phone `tsc`, `expo lint`, Android `expo export`, `expo config`
+  (photo-library string present, storage permissions listed then blocked);
+  web `tsc` shows only the three pre-existing `@stripe/connect-js` errors in
+  this folder. **Not run: anything on a device, any picker, upload, payment
+  or entry; `npm run build`.**
+
+## Earlier — 2026-11-19, Claude Code: the team card
 
 `main` (pushed) and `mobile` (committed, not pushed, no OTA). Behind the
 finance switch, still off.

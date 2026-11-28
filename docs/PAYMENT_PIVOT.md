@@ -101,6 +101,10 @@ the app is exactly as it was and every `/api/finance/*` route answers 503.
    go on where they are off (the phone's v1 scope) or once they are rebuilt.
 3. **Port to the phone** (`mobile` branch) — **done 16 Nov** for everything
    built so far: Team Finance and event entry by card (`mobile/PORTED.md`).
+   **28 Nov: the phone dropped credit** (user: "we're not going to be using
+   team credits anymore") — linked finance is its only money system, the
+   credit pay sheet, Top Up and credit Settle Payments are gone, and a
+   request's screenshot can be attached (app version 0.2.0, a new build).
 4. **Change over, then remove credit** — top-ups, the ledger functions, the
    cap, the staff cash-out, credit reversal on disputes, the credit terms;
    rebuild `/admin/finance`. The ledger is referenced in 25 TypeScript files;
@@ -175,18 +179,23 @@ the app is exactly as it was and every `/api/finance/*` route answers 503.
 - **Settle match fees** shares what the card was charged for an entry.
 - **On both apps.** No new SQL.
 
-### Switching on
+### Switching on (revised 28 Nov)
 
-1. Publish the phone update (OTA) with `EXPO_PUBLIC_FINANCE_MODE` **unset** —
-   it carries the new entry sheet but stays on credit.
-   Before that, run `supabase_team_card.sql`.
-2. Set `NEXT_PUBLIC_FINANCE_MODE=linked` in Vercel and
-   `EXPO_PUBLIC_FINANCE_MODE=linked` in `mobile/eas.json`; redeploy and
-   publish a second OTA.
+The phone no longer has a switch — builds from 0.2.0 are linked-only — so
+there is one switch, the server's, and the old two-OTA order is gone.
 
-The order matters: an older phone build reads the join route's "now pay"
-answer as "entered". On the web, pitch booking and friendlies must be hidden
-or rebuilt first — they still spend credit.
+1. Run `supabase_team_card.sql` (and `supabase_team_finance_captain_exempt.sql`).
+2. On the web, hide or rebuild pitch booking and friendlies — they still spend
+   credit. Update the terms and the privacy policy for linked finance.
+3. Set `NEXT_PUBLIC_FINANCE_MODE=linked` in Vercel and redeploy.
+4. Then build and ship the phone (0.2.0 is a native build — `expo-image-picker`
+   — so an EAS build, not an OTA).
+
+Phones on the old 0.1.0 build stay on credit screens against a linked server
+until they update: their Top Up and credit pay sheet fail, and their entry
+sheet reads a bank-approval answer as "entered". They are testers only; tell
+them to update. A 0.2.0 phone against a server still on credit is refused
+cleanly — `/api/tournaments/join` answers a quote with 409, nothing charged.
 
 ### To try it
 
@@ -222,8 +231,6 @@ or rebuilt first — they still spend credit.
 - No expense logging yet (`expense` entries have no screen).
 - `/admin/finance` and `lib/event-revenue.ts` read the credit ledger, so an
   entry paid by card shows no revenue there (rebuilt in step 4).
-- A request's screenshot can't be attached from the phone (needs an
-  image-picker module, so a new build rather than an OTA).
 - The phone links the bank account on Stripe's hosted page; the embedded form
   is web only.
 
