@@ -142,7 +142,9 @@ export async function POST(req: NextRequest) {
     // Same for a platform that joined Connect after Stripe moved new
     // integrations to Accounts v2: v1 creation must be allowed in the
     // dashboard (Settings → Developers → API policies → Accounts v1 support).
-    if (/signed up for Connect|Accounts v1/i.test(message)) {
+    // And live mode refuses connected accounts until the platform profile
+    // (Connect → platform profile questionnaire) is complete (found 29 Nov).
+    if (/signed up for Connect|Accounts v1|platform profile/i.test(message)) {
       return bad("Uniter hasn't finished setting up bank linking with Stripe yet. Try again later.", 503);
     }
     return bad("Couldn't reach Stripe. Try again in a moment.", 500);
