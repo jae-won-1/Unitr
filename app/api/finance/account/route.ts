@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
+import { EXPRESS_CONTROLLER } from "@/lib/connect-account";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCaller, isTeamLeader, forbidden, unauthorized } from "@/lib/api-auth";
 import { financeOff, loadFinanceAccount, loadNames, STRIPE_LIVEMODE, UUID } from "@/lib/team-finance-server";
@@ -81,7 +82,7 @@ export async function POST(req: NextRequest) {
       // No business_type: Stripe's onboarding asks, so a club with its own
       // bank account can register as one and an individual as themselves.
       const account = await stripe.accounts.create({
-        type: "express",
+        controller: EXPRESS_CONTROLLER,
         country: "GB",
         email: caller.email ?? undefined,
         capabilities: { transfers: { requested: true } },

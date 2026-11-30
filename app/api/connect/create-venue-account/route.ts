@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
+import { EXPRESS_CONTROLLER } from "@/lib/connect-account";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCallerId, ownsPitch, forbidden, unauthorized } from "@/lib/api-auth";
 
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest) {
 
     if (!accountId) {
       const account = await stripe.accounts.create({
-        type: "express",
+        controller: EXPRESS_CONTROLLER,
         country: "GB",
         email: pitch.contact_email ?? undefined,
         business_type: "company",
