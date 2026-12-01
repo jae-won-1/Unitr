@@ -6,7 +6,7 @@ import {
 } from "@/lib/team-finance-server";
 import type { FinanceDashboard, FinanceRequest, RequestMember } from "@/lib/team-finance";
 import { withOptionalColumn } from "@/lib/optional-column";
-import { describeTeamCard, loadTeamCard, TeamCardTableMissing } from "@/lib/team-card-server";
+import { describeTeamCard, loadTeamCard, recoverTeamCard, TeamCardTableMissing } from "@/lib/team-card-server";
 
 export const dynamic = "force-dynamic";
 
@@ -160,7 +160,7 @@ export async function GET(req: NextRequest) {
     }));
     squad = squadRows;
     try {
-      teamCard = await describeTeamCard(await loadTeamCard(teamId), callerId);
+      teamCard = await describeTeamCard(await recoverTeamCard(teamId, await loadTeamCard(teamId)), callerId);
     } catch (err) {
       if (err instanceof TeamCardTableMissing) {
         teamCardUnavailable = "The team card isn't set up on this database yet — run supabase_team_card.sql.";
@@ -184,5 +184,7 @@ export async function GET(req: NextRequest) {
     squad,
     ...(isLeader ? { entrySpend, teamCard, ...(teamCardUnavailable ? { teamCardUnavailable } : {}) } : {}),
   };
-  return NextResponse.json(body);
+  // Per person, and it changes the moment someone pays or saves a card: no
+  // client (the phone's fetch included) may hand back an earlier answer.
+  return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
 }

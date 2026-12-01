@@ -5,7 +5,7 @@ import { getCaller, isTeamLeader, forbidden, unauthorized } from "@/lib/api-auth
 import { paymentRateLimit } from "@/lib/rate-limit";
 import { financeOff, STRIPE_LIVEMODE, UUID } from "@/lib/team-finance-server";
 import {
-  describeTeamCard, ensureTeamCustomer, loadTeamCard, TeamCardTableMissing,
+  describeTeamCard, detachAllTeamCards, ensureTeamCustomer, loadTeamCard, recordTeamCard, TeamCardTableMissing,
 } from "@/lib/team-card-server";
 
 export const dynamic = "force-dynamic";
@@ -66,17 +66,7 @@ export async function POST(req: NextRequest) {
       if (!pm || typeof pm === "string" || !pm.card) return bad("Couldn't read that card.", 409);
 
       const previous = row.stripe_payment_method_id;
-      const { error } = await adminSupabase.from("team_cards").update({
-        stripe_payment_method_id: pm.id,
-        brand: pm.card.brand,
-        last4: pm.card.last4,
-        exp_month: pm.card.exp_month,
-        exp_year: pm.card.exp_year,
-        funding: pm.card.funding,
-        saved_by: caller.id,
-        updated_at: new Date().toISOString(),
-      }).eq("team_id", teamId).eq("livemode", STRIPE_LIVEMODE);
-      if (error) throw new Error(`team card save failed: ${error.message}`);
+      await recordTeamCard(teamId, pm, caller.id);
 
       // A replaced card is taken off the team's customer, so only one card can
       // ever be charged for the team. Best effort — the new one is saved.
@@ -88,9 +78,17 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "remove") {
-      if (row?.stripe_payment_method_id) {
-        await stripe.paymentMethods.detach(row.stripe_payment_method_id).catch((e) =>
-          console.error("team-card: detach failed:", (e as Error).message));
+      if (row) {
+        // Every card on the team's customer, not just the recorded one — a
+        // replaced card whose detach failed would otherwise stay chargeable,
+        // and the dashboard would pick it up again (recoverTeamCard). If
+        // Stripe refuses, say so rather than show a card as gone that isn't.
+        try {
+          await detachAllTeamCards(row.stripe_customer_id);
+        } catch (e) {
+          console.error("team-card: detach failed:", (e as Error).message);
+          return bad("Couldn't unlink the card. Try again in a moment.", 502);
+        }
         const { error } = await adminSupabase.from("team_cards").update({
           stripe_payment_method_id: null, brand: null, last4: null, exp_month: null, exp_year: null,
           funding: null, saved_by: null, updated_at: new Date().toISOString(),

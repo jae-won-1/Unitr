@@ -1,3 +1,4 @@
+import type Stripe from "stripe";
 import { stripe } from "@/lib/stripe";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { loadNames, STRIPE_LIVEMODE } from "@/lib/team-finance-server";
@@ -56,6 +57,58 @@ export async function ensureTeamCustomer(teamId: string): Promise<string> {
   );
   if (error) throw new Error(`team card row failed: ${error.message}`);
   return (await loadTeamCard(teamId))?.stripe_customer_id ?? customer.id;
+}
+
+/** Write a card Stripe has confirmed onto the team's row. */
+export async function recordTeamCard(teamId: string, pm: Stripe.PaymentMethod, savedBy: string | null): Promise<void> {
+  if (!pm.card) throw new Error("team card record: not a card");
+  const { error } = await adminSupabase.from("team_cards").update({
+    stripe_payment_method_id: pm.id,
+    brand: pm.card.brand,
+    last4: pm.card.last4,
+    exp_month: pm.card.exp_month,
+    exp_year: pm.card.exp_year,
+    funding: pm.card.funding,
+    saved_by: savedBy,
+    updated_at: new Date().toISOString(),
+  }).eq("team_id", teamId).eq("livemode", STRIPE_LIVEMODE);
+  if (error) throw new Error(`team card save failed: ${error.message}`);
+}
+
+/**
+ * A card Stripe holds for the team that the row doesn't know about: the
+ * leader confirmed it, then the app never got as far as "save" (closed, lost
+ * signal, a bank redirect that reloaded the page). Unlinking detaches every
+ * card from the team's customer, so one still attached there was meant to
+ * stay: record the newest. Only asked when the row says there is no card.
+ */
+export async function recoverTeamCard(teamId: string, row: TeamCardRow | null): Promise<TeamCardRow | null> {
+  if (!row || row.stripe_payment_method_id) return row;
+  const intents = await stripe.setupIntents.list({
+    customer: row.stripe_customer_id, limit: 10, expand: ["data.payment_method"],
+  });
+  const found = intents.data.find((si) => {
+    const pm = si.payment_method;
+    return si.status === "succeeded" && si.metadata?.teamId === teamId
+      && !!pm && typeof pm !== "string" && !!pm.card && pm.customer === row.stripe_customer_id;
+  });
+  if (!found) return row;
+  await recordTeamCard(teamId, found.payment_method as Stripe.PaymentMethod, found.metadata?.savedBy ?? null);
+  return loadTeamCard(teamId);
+}
+
+/** Detach every card on the team's customer, so none can be charged. */
+export async function detachAllTeamCards(customerId: string): Promise<void> {
+  const cards = await stripe.paymentMethods.list({ customer: customerId, type: "card", limit: 100 });
+  for (const pm of cards.data) {
+    try {
+      await stripe.paymentMethods.detach(pm.id);
+    } catch (e) {
+      const err = e as { code?: string; message?: string };
+      // Already gone is what we wanted.
+      if (err.code !== "resource_missing" && !/not attached/i.test(err.message ?? "")) throw e;
+    }
+  }
 }
 
 /** What a leader's screen shows: the saved card, or nothing. */
