@@ -19,3 +19,15 @@ export const EXPRESS_CONTROLLER: Stripe.AccountCreateParams.Controller = {
   requirement_collection: "stripe",
   stripe_dashboard: { type: "express" },
 };
+
+// Money paid to a team or venue waits this long in its Stripe balance before
+// it goes to the bank (user, 1 Dec). Uniter is the losses collector, so a
+// refund with reverse_transfer after a payout leaves the account negative and
+// Uniter covers it if Stripe can't recover it. A week in the balance means a
+// refund almost always finds the money still there. It doesn't protect
+// against disputes, which can arrive months later.
+export const PAYOUT_DELAY_DAYS = 7;
+
+export const CONNECT_PAYOUT_SETTINGS: Stripe.AccountCreateParams.Settings = {
+  payouts: { schedule: { interval: "daily", delay_days: PAYOUT_DELAY_DAYS } },
+};

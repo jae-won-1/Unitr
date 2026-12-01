@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
-import { EXPRESS_CONTROLLER } from "@/lib/connect-account";
+import { CONNECT_PAYOUT_SETTINGS, EXPRESS_CONTROLLER } from "@/lib/connect-account";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCaller, isTeamLeader, forbidden, unauthorized } from "@/lib/api-auth";
 import { financeOff, loadFinanceAccount, loadNames, STRIPE_LIVEMODE, UUID } from "@/lib/team-finance-server";
@@ -83,6 +83,7 @@ export async function POST(req: NextRequest) {
       // bank account can register as one and an individual as themselves.
       const account = await stripe.accounts.create({
         controller: EXPRESS_CONTROLLER,
+        settings: CONNECT_PAYOUT_SETTINGS,
         country: "GB",
         email: caller.email ?? undefined,
         capabilities: { transfers: { requested: true } },
