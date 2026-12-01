@@ -4,6 +4,18 @@ export const stripePromise = loadStripe(
   process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!
 );
 
+// Stripe.js for a direct charge made on a team's own account (a payment
+// request): the intent lives there, so Stripe.js must be told which account.
+const onAccount = new Map<string, ReturnType<typeof loadStripe>>();
+export function stripeForAccount(stripeAccount: string): ReturnType<typeof loadStripe> {
+  let p = onAccount.get(stripeAccount);
+  if (!p) {
+    p = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!, { stripeAccount });
+    onAccount.set(stripeAccount, p);
+  }
+  return p;
+}
+
 // Shared Payment/Setup Element options.
 //
 // `billingDetails` is set to "never" for name, email and phone: Stripe renders

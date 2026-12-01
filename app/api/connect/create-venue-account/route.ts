@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
+import { createConnectAccount } from "@/lib/connect-account";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCallerId, ownsPitch, forbidden, unauthorized } from "@/lib/api-auth";
 
@@ -64,20 +65,18 @@ export async function POST(req: NextRequest) {
     }
 
     if (!accountId) {
-      const account = await stripe.accounts.create({
-        type: "express",
-        country: "GB",
-        email: pitch.contact_email ?? undefined,
-        business_type: "company",
-        capabilities: { transfers: { requested: true } },
-        business_profile: { name: primary.name, product_description: "Football pitch hire" },
+      accountId = await createConnectAccount({
+        email: pitch.contact_email,
+        name: primary.name,
+        entityType: "company",
+        mcc: "7941",
+        productDescription: "Football pitch hire",
         metadata: {
           venueOwnerId: ownerId ?? "",
           pitchId: pitch.id,
           type: "uniter_venue",
         },
       });
-      accountId = account.id;
     }
 
     // One account for the whole venue: stamp it on every pitch in the group.
@@ -90,10 +89,7 @@ export async function POST(req: NextRequest) {
       const session = await stripe.accountSessions.create({
         account: accountId,
         components: {
-          account_onboarding: {
-            enabled: true,
-            features: { external_account_collection: true },
-          },
+          account_onboarding: { enabled: true },
         },
       });
       return NextResponse.json({ accountId, clientSecret: session.client_secret });

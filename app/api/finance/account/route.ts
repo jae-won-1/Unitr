@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
+import { canTakeCards, createConnectAccount, STRIPE_DASHBOARD_URL } from "@/lib/connect-account";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCaller, isTeamLeader, forbidden, unauthorized } from "@/lib/api-auth";
 import { financeOff, loadFinanceAccount, loadNames, STRIPE_LIVEMODE, UUID } from "@/lib/team-finance-server";
@@ -9,7 +10,8 @@ export const dynamic = "force-dynamic";
 
 // The team's linked bank account — a Stripe Connect account, the same kind a
 // venue has (/api/connect/create-venue-account). Money the squad pays into
-// payment requests is transferred to it and Stripe pays it out to the bank.
+// payment requests is charged directly on it and Stripe pays it out to the
+// bank; Stripe, not Uniter, covers its losses (lib/connect-account.ts).
 //
 //   session    start, or carry on with, onboarding inside Uniter (embedded)
 //   link       the same on Stripe's hosted page — the fallback
@@ -54,8 +56,9 @@ export async function POST(req: NextRequest) {
       const account = await stripe.accounts.retrieve(existing.stripe_account_id);
       const flags = {
         details_submitted: account.details_submitted ?? false,
-        // The transfers capability is what a destination charge needs.
-        transfers_active: account.capabilities?.transfers === "active",
+        // The column predates direct charges: it now records whether the
+        // account can take a card payment of its own (lib/connect-account.ts).
+        transfers_active: canTakeCards(account),
         payouts_enabled: account.payouts_enabled ?? false,
         updated_at: new Date().toISOString(),
       };
@@ -70,8 +73,9 @@ export async function POST(req: NextRequest) {
 
     if (action === "dashboard") {
       if (!existing?.details_submitted) return bad("Finish linking the bank account first.", 409);
-      const login = await stripe.accounts.createLoginLink(existing.stripe_account_id);
-      return NextResponse.json({ url: login.url });
+      // An account with the full Stripe dashboard has its own Stripe login, so
+      // there is no login link to mint: send them to Stripe to sign in.
+      return NextResponse.json({ url: STRIPE_DASHBOARD_URL });
     }
 
     // ── link / session ─────────────────────────────────────────────────
@@ -80,18 +84,16 @@ export async function POST(req: NextRequest) {
       const { data: team } = await adminSupabase.from("teams").select("name").eq("id", teamId).maybeSingle();
       // No business_type: Stripe's onboarding asks, so a club with its own
       // bank account can register as one and an individual as themselves.
-      const account = await stripe.accounts.create({
-        type: "express",
-        country: "GB",
-        email: caller.email ?? undefined,
-        capabilities: { transfers: { requested: true } },
-        business_profile: {
-          name: (team?.name as string | undefined) ?? undefined,
-          product_description: "Amateur football team collecting match fees and subs from its own players",
-        },
+      accountId = await createConnectAccount({
+        email: caller.email,
+        name: (team?.name as string | undefined)?.trim() || null,
+        // Most teams are run by a person, not a registered club. A club that
+        // is one can still be changed in the Stripe dashboard.
+        entityType: "individual",
+        mcc: "7997",
+        productDescription: "Amateur football team collecting match fees and subs from its own players",
         metadata: { teamId, linkedBy: caller.id, type: "uniter_team" },
       });
-      accountId = account.id;
       const { error } = await adminSupabase.from("team_finance_accounts").insert({
         team_id: teamId, livemode: STRIPE_LIVEMODE, stripe_account_id: accountId, linked_by: caller.id,
       });
@@ -109,10 +111,9 @@ export async function POST(req: NextRequest) {
       const session = await stripe.accountSessions.create({
         account: accountId,
         components: {
-          account_onboarding: {
-            enabled: true,
-            features: { external_account_collection: true },
-          },
+          // Bank account collection is on by default; the feature flag is
+          // only for accounts whose requirements the platform collects.
+          account_onboarding: { enabled: true },
         },
       });
       return NextResponse.json({ clientSecret: session.client_secret });
@@ -142,7 +143,9 @@ export async function POST(req: NextRequest) {
     // Same for a platform that joined Connect after Stripe moved new
     // integrations to Accounts v2: v1 creation must be allowed in the
     // dashboard (Settings → Developers → API policies → Accounts v1 support).
-    if (/signed up for Connect|Accounts v1/i.test(message)) {
+    // And live mode refuses connected accounts until the platform profile
+    // (Connect → platform profile questionnaire) is complete (found 29 Nov).
+    if (/signed up for Connect|Accounts v1|platform profile/i.test(message)) {
       return bad("Uniter hasn't finished setting up bank linking with Stripe yet. Try again later.", 503);
     }
     return bad("Couldn't reach Stripe. Try again in a moment.", 500);

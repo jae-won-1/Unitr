@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import BottomSheet from "@/components/BottomSheet";
 import TestModeNote from "@/components/TestModeNote";
-import { useSaveCardTickbox } from "@/components/SaveCardPrompt";
-import { stripePromise, cardElementOptions } from "@/lib/stripe-client";
+import { stripeForAccount, cardElementOptions } from "@/lib/stripe-client";
 import { confirmCardPayment } from "@/lib/confirm-payment";
 import {
   confirmRequestPayment, failed, pounds, startRequestPayment,
@@ -19,9 +18,13 @@ import {
 // team's linked account (/api/finance/pay-intent). This sheet only collects
 // the card and confirms it, through confirmCardPayment like every other card
 // surface, so 3D Secure on a phone is recovered the same way.
+//
+// The charge is made on the team's own Stripe account (a direct charge), so
+// Stripe.js is loaded for that account, and there is no "save this card":
+// a saved card lives on Uniter's account, not the team's.
 
-function CardForm({ start, title, saveCardSlot, onPaid }: {
-  start: PaymentStart; title: string; saveCardSlot: ReactNode;
+function CardForm({ start, title, onPaid }: {
+  start: PaymentStart; title: string;
   onPaid: (paymentIntentId: string) => void;
 }) {
   const stripe = useStripe();
@@ -38,6 +41,9 @@ function CardForm({ start, title, saveCardSlot, onPaid }: {
       // "credit": finishing the payment is all that is left — the webhook
       // records it off the intent, so a resumed payment needs nothing more.
       kind: "credit", amountPence: start.totalPence, label: title,
+      // The resume banner can't look up an intent on the team's account; the
+      // webhook records an interrupted payment instead.
+      remember: false,
     });
     if (payError) { setError(payError.message ?? "Payment failed."); setPaying(false); return; }
     if (paymentIntent?.status === "succeeded" || paymentIntent?.status === "processing") {
@@ -70,7 +76,6 @@ function CardForm({ start, title, saveCardSlot, onPaid }: {
       <div className="bg-surface border border-border rounded-btn p-4">
         <PaymentElement options={cardElementOptions} />
       </div>
-      {saveCardSlot}
       <TestModeNote />
       {error && <p className="text-xs text-red-600 text-center">{error}</p>}
       <button onClick={pay} disabled={!stripe || paying}
@@ -81,7 +86,7 @@ function CardForm({ start, title, saveCardSlot, onPaid }: {
   );
 }
 
-export default function PayRequestSheet({ request, userId, onClose, onPaid }: {
+export default function PayRequestSheet({ request, onClose, onPaid }: {
   request: FinanceRequest;
   userId: string;
   onClose: () => void;
@@ -91,7 +96,6 @@ export default function PayRequestSheet({ request, userId, onClose, onPaid }: {
   const [start, setStart] = useState<PaymentStart | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [paid, setPaid] = useState(false);
-  const saveCard = useSaveCardTickbox(userId);
 
   useEffect(() => {
     let live = true;
@@ -104,10 +108,9 @@ export default function PayRequestSheet({ request, userId, onClose, onPaid }: {
   }, [request.id]);
 
   const finish = async (paymentIntentId: string) => {
-    // Tick the row now rather than waiting on the webhook, then keep the card
-    // if they asked to. Neither may undo a payment that has already happened.
-    await confirmRequestPayment(paymentIntentId);
-    await saveCard.commit(paymentIntentId);
+    // Tick the row now rather than waiting on the webhook. It may not undo a
+    // payment that has already happened.
+    if (start) await confirmRequestPayment(paymentIntentId, start.stripeAccountId);
     setPaid(true);
     onPaid();
   };
@@ -134,8 +137,8 @@ export default function PayRequestSheet({ request, userId, onClose, onPaid }: {
           <div className="w-6 h-6 rounded-full border-2 border-accent border-t-transparent animate-spin" />
         </div>
       ) : (
-        <Elements stripe={stripePromise} options={{ clientSecret: start.clientSecret, appearance: { theme: "stripe", variables: { colorPrimary: "#008000", borderRadius: "12px" } } }}>
-          <CardForm start={start} title={request.title} saveCardSlot={saveCard.checkbox} onPaid={finish} />
+        <Elements stripe={stripeForAccount(start.stripeAccountId)} options={{ clientSecret: start.clientSecret, appearance: { theme: "stripe", variables: { colorPrimary: "#008000", borderRadius: "12px" } } }}>
+          <CardForm start={start} title={request.title} onPaid={finish} />
         </Elements>
       )}
     </BottomSheet>
