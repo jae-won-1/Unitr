@@ -4,8 +4,6 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { StripeProvider } from '@stripe/stripe-react-native';
-import Constants, { ExecutionEnvironment } from 'expo-constants';
-import * as Linking from 'expo-linking';
 import {
   useFonts,
   Poppins_400Regular,
@@ -25,18 +23,12 @@ import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { RoleProvider, useRole } from '@/contexts/RoleContext';
 import { colors } from '~/theme';
 import { GenderPrompt } from '~/components/gender-prompt';
+import { STRIPE_PUBLISHABLE_KEY, stripeUrlScheme } from '~/payments';
 
 SplashScreen.preventAutoHideAsync();
 
-// Where a 3D Secure challenge or bank redirect sends the payer back to. In a
-// development or store build that is app.config.js's "uniter" scheme, but Expo Go
-// can't register a custom scheme — its links are exp://… — so a hardcoded
-// "uniter" would strand a payer outside the app after authenticating.
-// Stripe's own Expo guidance: in Expo Go, pass the /--/ route of Expo Go's URL.
-const stripeUrlScheme =
-  Constants.executionEnvironment === ExecutionEnvironment.StoreClient
-    ? Linking.createURL('/--/')
-    : Linking.createURL('');
+// stripeUrlScheme: where a 3D Secure challenge sends the payer back to — see
+// src/payments.ts, which also re-points the SDK for a team's own account.
 
 // Where an opening app lands.
 //
@@ -133,7 +125,7 @@ export default function RootLayout() {
     // stripeUrlScheme above. No merchantIdentifier: Apple Pay isn't offered
     // yet, and that prop is for nothing else.
     <StripeProvider
-      publishableKey={process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? ''}
+      publishableKey={STRIPE_PUBLISHABLE_KEY}
       urlScheme={stripeUrlScheme}>
       <AuthProvider>
         <RoleProvider>

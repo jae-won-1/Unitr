@@ -28,7 +28,6 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   View,
 } from 'react-native';
@@ -77,7 +76,7 @@ import {
   RequestDetailSheet,
   SetBalanceSheet,
 } from '~/components/finance-sheets';
-import { paymentIntentIdFrom, useSaveCardChoice } from '~/payments';
+import { onStripeAccount, paymentIntentIdFrom } from '~/payments';
 import { TeamCardPanel } from '~/components/team-card-panel';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
@@ -120,7 +119,6 @@ export default function TeamFinance() {
   const userId = user?.id ?? null;
   const { teamId, captainId, loading: teamLoading } = useLeadership(userId);
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
-  const saveCard = useSaveCardChoice(userId ?? undefined);
 
   const [dashboard, setDashboard] = useState<FinanceDashboard | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -190,26 +188,32 @@ export default function TeamFinance() {
       });
       if (!goAhead) return;
 
-      const init = await initPaymentSheet({
-        merchantDisplayName: 'Uniter',
-        paymentIntentClientSecret: start.clientSecret,
+      // A direct charge on the team's own account: the SDK is pointed at it
+      // for the sheet, and back at Uniter afterwards (src/payments.ts).
+      const outcome = await onStripeAccount(start.stripeAccountId, async () => {
+        const init = await initPaymentSheet({
+          // The team is the seller now, not Uniter.
+          merchantDisplayName: 'Your team',
+          paymentIntentClientSecret: start.clientSecret,
+        });
+        if (init.error) return { error: init.error, stage: 'init' as const };
+        const present = await presentPaymentSheet();
+        return present.error ? { error: present.error, stage: 'present' as const } : null;
       });
-      if (init.error) {
-        Alert.alert('Could not start payment', init.error.message);
+      if (outcome?.stage === 'init') {
+        Alert.alert('Could not start payment', outcome.error.message);
         return;
       }
-      const present = await presentPaymentSheet();
-      if (present.error) {
-        if (present.error.code !== 'Canceled') Alert.alert('Payment failed', present.error.message);
+      if (outcome) {
+        if (outcome.error.code !== 'Canceled') Alert.alert('Payment failed', outcome.error.message);
         return;
       }
 
       // Charged. From here nothing may read as a failure — the money has
-      // moved. Tick the row now rather than waiting on the webhook, then keep
-      // the card if they asked to.
+      // moved. Tick the row now rather than waiting on the webhook. No "save
+      // this card": a saved card lives on Uniter's account, not the team's.
       const intentId = paymentIntentIdFrom(start.clientSecret);
-      await confirmRequestPayment(intentId);
-      await saveCard.commit(intentId);
+      await confirmRequestPayment(intentId, start.stripeAccountId);
       setOpenId(null);
       setNotice(`Paid — ${pounds(start.sharePence)} has gone to your team.`);
       await reload();
@@ -276,15 +280,6 @@ export default function TeamFinance() {
   const myOpen = dashboard.requests.filter((r) => owes(r.mine) > 0).length;
   const balance = dashboard.balancePence ?? 0;
 
-  const saveCardSlot = saveCard.offer ? (
-    <View style={styles.saveRow}>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.saveTitle}>Save this card</Text>
-        <Text style={styles.small}>Pay in one tap next time. Remove it any time from your profile.</Text>
-      </View>
-      <Switch value={saveCard.checked} onValueChange={saveCard.setChecked} trackColor={{ true: theme.accent, false: theme.border }} />
-    </View>
-  ) : null;
 
   return shell(
     <>
@@ -443,7 +438,6 @@ export default function TeamFinance() {
           canPayByCard={account.ready}
           cardBlockedReason={CARD_BLOCKED}
           paying={payingId === open.id}
-          saveCardSlot={saveCardSlot}
           onClose={() => setOpenId(null)}
           onChanged={reload}
           onPay={(r) => void pay(r)}
@@ -1035,16 +1029,6 @@ const makeStyles = (theme: Theme) =>
       paddingVertical: 12,
     },
     linkedText: { flex: 1, color: theme.textPrimary, fontFamily: fonts.regular, fontSize: 12, lineHeight: 17 },
-    saveRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-      backgroundColor: theme.surface2,
-      borderRadius: radius.btn,
-      paddingHorizontal: 12,
-      paddingVertical: 11,
-    },
-    saveTitle: { color: theme.textPrimary, fontFamily: fonts.semibold, fontSize: 14 },
     doneCircle: {
       width: 64,
       height: 64,

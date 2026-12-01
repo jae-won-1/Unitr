@@ -1,10 +1,39 @@
 // Small pieces every PaymentSheet surface in the app shares.
 
 import { useCallback, useEffect, useState } from 'react';
+import { initStripe } from '@stripe/stripe-react-native';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
+import * as Linking from 'expo-linking';
 
 import { loadOwnCard } from '@/lib/own-card';
 import { saveCardFromIntent } from '@/lib/save-card';
 import { STRIPE_TEST_MODE } from '@/lib/stripe-mode';
+
+export const STRIPE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? '';
+
+// Where a 3D Secure challenge or bank redirect sends the payer back to. In a
+// development or store build that is app.config.js's "uniter" scheme, but Expo Go
+// can't register a custom scheme — its links are exp://… — so a hardcoded
+// "uniter" would strand a payer outside the app after authenticating.
+// Stripe's own Expo guidance: in Expo Go, pass the /--/ route of Expo Go's URL.
+export const stripeUrlScheme =
+  Constants.executionEnvironment === ExecutionEnvironment.StoreClient
+    ? Linking.createURL('/--/')
+    : Linking.createURL('');
+
+// A payment request is a DIRECT charge on the team's own Stripe account
+// (lib/connect-account.ts), so the SDK has to be pointed at that account
+// while the PaymentSheet is set up and shown — otherwise it can't find the
+// intent. Pointed back at Uniter afterwards, whatever happened, so every
+// other payment in the app keeps working.
+export async function onStripeAccount<T>(stripeAccountId: string, run: () => Promise<T>): Promise<T> {
+  await initStripe({ publishableKey: STRIPE_PUBLISHABLE_KEY, urlScheme: stripeUrlScheme, stripeAccountId });
+  try {
+    return await run();
+  } finally {
+    await initStripe({ publishableKey: STRIPE_PUBLISHABLE_KEY, urlScheme: stripeUrlScheme });
+  }
+}
 
 // A PaymentIntent's client secret is always "{intent_id}_secret_{random}".
 // PaymentSheet confirms the intent but hands back no id on success — only an
