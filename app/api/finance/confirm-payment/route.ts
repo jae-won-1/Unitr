@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
 import { getCallerId, unauthorized } from "@/lib/api-auth";
-import { applyRequestPayment, financeOff } from "@/lib/team-finance-server";
+import { applyRequestPayment, financeOff, loadFinanceAccount } from "@/lib/team-finance-server";
 
 export const dynamic = "force-dynamic";
 
@@ -20,14 +20,26 @@ export async function POST(req: NextRequest) {
     const callerId = await getCallerId(req);
     if (!callerId) return unauthorized();
 
-    const { paymentIntentId } = await req.json().catch(() => ({}));
+    const { paymentIntentId, stripeAccountId } = await req.json().catch(() => ({}));
     if (typeof paymentIntentId !== "string" || !paymentIntentId.startsWith("pi_")) {
       return NextResponse.json({ error: "Missing paymentIntentId" }, { status: 400 });
     }
+    // A request payment is a direct charge on the team's account, so the
+    // intent lives there. An app from before direct charges sends no account;
+    // it can only have a platform intent, which is looked up as before.
+    const onAccount = typeof stripeAccountId === "string" && stripeAccountId.startsWith("acct_") ? stripeAccountId : null;
 
-    const pi = await stripe.paymentIntents.retrieve(paymentIntentId);
+    const pi = await stripe.paymentIntents.retrieve(paymentIntentId, {}, onAccount ? { stripeAccount: onAccount } : undefined);
     if (pi.metadata?.type !== "payment_request" || pi.metadata.playerId !== callerId) {
       return NextResponse.json({ error: "That isn't your payment." }, { status: 403 });
+    }
+    // The account came from the body: it must be the one the database holds
+    // for the team the intent says it paid.
+    if (onAccount) {
+      const account = pi.metadata.teamId ? await loadFinanceAccount(pi.metadata.teamId) : null;
+      if (account?.stripe_account_id !== onAccount) {
+        return NextResponse.json({ error: "That isn't your payment." }, { status: 403 });
+      }
     }
     if (pi.status !== "succeeded") {
       // Still processing: the webhook will record it when it lands.

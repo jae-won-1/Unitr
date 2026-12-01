@@ -69,6 +69,7 @@ export async function POST(req: NextRequest) {
         email: pitch.contact_email,
         name: primary.name,
         entityType: "company",
+        mcc: "7941",
         productDescription: "Football pitch hire",
         metadata: {
           venueOwnerId: ownerId ?? "",
@@ -88,10 +89,7 @@ export async function POST(req: NextRequest) {
       const session = await stripe.accountSessions.create({
         account: accountId,
         components: {
-          account_onboarding: {
-            enabled: true,
-            features: { external_account_collection: true },
-          },
+          account_onboarding: { enabled: true },
         },
       });
       return NextResponse.json({ accountId, clientSecret: session.client_secret });

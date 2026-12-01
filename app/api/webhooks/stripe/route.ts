@@ -52,9 +52,19 @@ export async function POST(req: NextRequest) {
   // Must be the raw, unparsed body — any reserialisation breaks the signature.
   const rawBody = await req.text();
 
+  // Two endpoints point here: Uniter's own account's events, and events on
+  // connected accounts (a payment request is a direct charge on the team's
+  // account, so its events only arrive on the Connect endpoint). Each has its
+  // own signing secret.
+  const connectSecret = process.env.STRIPE_CONNECT_WEBHOOK_SECRET?.trim();
   let event: Stripe.Event;
   try {
-    event = stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
+    try {
+      event = stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
+    } catch (err) {
+      if (!connectSecret) throw err;
+      event = stripe.webhooks.constructEvent(rawBody, signature, connectSecret);
+    }
   } catch (err) {
     // Unverified: could be anyone. Never act on it.
     console.error("stripe-webhook: signature verification failed:", (err as Error).message);
@@ -162,6 +172,8 @@ export async function POST(req: NextRequest) {
           }
           break;
         }
+        // Anything else on a connected account never became team credit.
+        if (event.account) break;
 
         // The event's own refunds list can be truncated, so ask for the set.
         const refunds = await stripe.refunds.list({ charge: charge.id, limit: 100 });
@@ -214,6 +226,9 @@ export async function POST(req: NextRequest) {
       // submitted in the Stripe dashboard within its deadline.
       case "charge.dispute.created": {
         const dispute = event.data.object as Stripe.Dispute;
+        // A dispute on a team's own account is between the team and Stripe,
+        // who covers it — the team answers it in its Stripe dashboard.
+        if (event.account) break;
         const piId = typeof dispute.payment_intent === "string"
           ? dispute.payment_intent
           : dispute.payment_intent?.id;
@@ -258,6 +273,7 @@ export async function POST(req: NextRequest) {
       // the team gets it back. Lost: nothing more to do.
       case "charge.dispute.closed": {
         const dispute = event.data.object as Stripe.Dispute;
+        if (event.account) break;
         await notifyStaff(
           dispute.status === "won" ? "Card dispute won" : "Card dispute closed",
           dispute.status === "won"

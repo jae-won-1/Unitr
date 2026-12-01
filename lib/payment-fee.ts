@@ -4,8 +4,11 @@
 // so the team receives exactly what it asked for. The fee is added ON TOP of
 // the amount — it is not taken out of it.
 //
-// Uniter pays Stripe's processing cost out of this fee, so it has to be at
-// least that. THE FIGURES BELOW ARE A PLACEHOLDER: Stripe's published price for
+// On a payment request (a direct charge on the team's own account, since 1
+// Dec) Stripe takes its processing fee from the TEAM, so this fee is what
+// leaves the team whole and Uniter keeps none of it. On an event entry it is
+// charged on Uniter's account and pays Stripe there. Either way it has to be
+// at least Stripe's cost. THE FIGURES BELOW ARE A PLACEHOLDER: Stripe's published price for
 // a standard UK card (1.5% + 20p), which undercharges on a foreign or premium
 // card. Confirm the real rate before switching lib/finance-mode.ts on. UK law
 // bans charging a consumer extra for paying by card, so this must be worded,

@@ -289,15 +289,21 @@ export async function requestAction(
   return read<{ ok: true }>(await authedPost("/api/finance/request-action", { requestId, action, playerId }));
 }
 
-export type PaymentStart = { clientSecret: string; sharePence: number; feePence: number; totalPence: number };
+export type PaymentStart = {
+  clientSecret: string;
+  /** The team's account the intent is charged on (a direct charge) — Stripe.js
+   *  and the PaymentSheet must be set up for it. */
+  stripeAccountId: string;
+  sharePence: number; feePence: number; totalPence: number;
+};
 
 export async function startRequestPayment(requestId: string): Promise<PaymentStart | Failed> {
   return read<PaymentStart>(await authedPost("/api/finance/pay-intent", { requestId }));
 }
 
 /** Tell the server the card payment finished, so the tick doesn't wait on the webhook. */
-export async function confirmRequestPayment(paymentIntentId: string): Promise<{ applied: boolean } | Failed> {
-  return read<{ applied: boolean }>(await authedPost("/api/finance/confirm-payment", { paymentIntentId }));
+export async function confirmRequestPayment(paymentIntentId: string, stripeAccountId: string): Promise<{ applied: boolean } | Failed> {
+  return read<{ applied: boolean }>(await authedPost("/api/finance/confirm-payment", { paymentIntentId, stripeAccountId }));
 }
 
 export type AccountAction = "link" | "session" | "refresh" | "dashboard";

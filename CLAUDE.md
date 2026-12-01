@@ -843,6 +843,11 @@ hand-over. The advice on screen is the design: use the **debit card of the
 linked bank account**, so the squad's payment requests (paid out to that
 account) are what the card spends; a credit card gets a warning (Stripe's
 `funding`). Uniter cannot check the card belongs to that account.
+With a card saved, Team finance shows it as one row; tapping it opens its
+details with **Change card** and **Unlink card**. Unlinking detaches every card
+on the team's customer, so a card still attached there is one a leader meant to
+keep: the dashboard records it if the app confirmed it with Stripe but never
+reached `save` (`recoverTeamCard`).
 
 Entering (`lib/event-entry-server.ts`, client calls in `lib/event-entry.ts`
 shared by both apps) is three calls to `/api/tournaments/join`: **quote**
@@ -880,16 +885,22 @@ with the venue portal's payout account,
 account-session secret by `/api/finance/account` action `session`. Stripe's
 hosted page (action `link`) stays as the fallback if the form won't load.
 The questions are Stripe's and can't be dropped — whoever receives the money
-must be identified. Accounts (teams' and venues') are created through **Accounts v2**
-(`createConnectAccount` in `lib/connect-account.ts`) — Express dashboard,
-recipient configuration, Uniter as losses collector, which live mode refuses
-for any v1 account — and every later call stays on v1 with the account's id.
-They get a **7-day payout delay**, so a
-refund that reverses the transfer finds the money still in Stripe. Uniter
-does not refund payment requests; a member asks the team. A member
-pays by card; the charge names the team's account as its destination, and the
-fee is added on top (`lib/payment-fee.ts`) so the team receives what it asked
-for. With no linked account a request is bookkeeping: members pay the leader
+must be identified. **Stripe covers losses** (user, 1 Dec — live mode refuses
+Uniter as losses collector outright): accounts (teams' and venues') are
+created through **Accounts v2** (`createConnectAccount` in
+`lib/connect-account.ts`) as merchants with card payments and the **full
+Stripe dashboard** under the holder's own Stripe login; every later call stays
+on v1 with the account's id. A member pays by card as a **direct charge on
+the team's account** (`stripeAccount`; the web loads Stripe.js for it with
+`stripeForAccount`, the phone re-inits the SDK for it). The team is the
+seller: Stripe takes its processing fee from the team and handles refunds and
+disputes. The fee added on top (`lib/payment-fee.ts`) covers that, Uniter
+takes no application fee, and there's no "save this card" (a saved card lives
+on Uniter's account). Uniter does not refund payment requests; a member asks
+the team. Its events only reach Uniter on a **Connect webhook endpoint**
+(same URL, `STRIPE_CONNECT_WEBHOOK_SECRET`); `/api/finance/confirm-payment`
+covers the payer who comes back. Event entries to a venue's or team's event
+are still destination charges and need rebuilding for these accounts. With no linked account a request is bookkeeping: members pay the leader
 directly and the leader ticks them off.
 
 One table, three kinds (`payment_requests.kind`):

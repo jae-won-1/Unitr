@@ -256,7 +256,7 @@ async function resolveBillingDetails(): Promise<{ name: string; email?: string }
 }
 
 export async function confirmCardPayment({
-  stripe, elements, clientSecret, kind, amountPence, label,
+  stripe, elements, clientSecret, kind, amountPence, label, remember = true,
 }: {
   stripe: Stripe;
   elements: StripeElements;
@@ -264,11 +264,14 @@ export async function confirmCardPayment({
   kind: PendingKind;
   amountPence: number;
   label: string;
+  /** false for an intent on a connected account (a direct charge): the
+   *  banner's Stripe instance is Uniter's and can't look it up. */
+  remember?: boolean;
 }): Promise<ConfirmResult> {
   // Remembered before confirming, not after: if the OS evicts the tab during
   // the banking-app switch, this is all that is left to recover from
   // (ResumePaymentBanner reads it on the next load).
-  rememberPendingPayment({ clientSecret, kind, amountPence, label });
+  if (remember) rememberPendingPayment({ clientSecret, kind, amountPence, label });
 
   const billing_details = await resolveBillingDetails();
 
@@ -290,7 +293,7 @@ export async function confirmCardPayment({
     const status = result.paymentIntent?.status;
     // Cleared on any conclusion. A payment left mid-challenge keeps its entry
     // so the banner can offer to finish it after a reload.
-    if (result.error || (status && SETTLED.has(status))) clearPendingPayment();
+    if (remember && (result.error || (status && SETTLED.has(status)))) clearPendingPayment();
     return result;
   } catch (err) {
     // The same failure confirmCardSetup already guards against: confirmPayment
@@ -299,7 +302,7 @@ export async function confirmCardPayment({
     // setPaying(false) that would clear it never runs. Nothing was charged — the
     // throw happens before the card is submitted — so the pending entry goes too.
     signal.done = true;
-    clearPendingPayment();
+    if (remember) clearPendingPayment();
     return { error: { message: (err as Error)?.message || "Payment failed." } as StripeError };
   } finally {
     signal.done = true;
