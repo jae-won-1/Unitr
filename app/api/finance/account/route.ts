@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
-import { CONNECT_PAYOUT_SETTINGS, EXPRESS_CONTROLLER } from "@/lib/connect-account";
+import { createConnectAccount } from "@/lib/connect-account";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCaller, isTeamLeader, forbidden, unauthorized } from "@/lib/api-auth";
 import { financeOff, loadFinanceAccount, loadNames, STRIPE_LIVEMODE, UUID } from "@/lib/team-finance-server";
@@ -81,19 +81,12 @@ export async function POST(req: NextRequest) {
       const { data: team } = await adminSupabase.from("teams").select("name").eq("id", teamId).maybeSingle();
       // No business_type: Stripe's onboarding asks, so a club with its own
       // bank account can register as one and an individual as themselves.
-      const account = await stripe.accounts.create({
-        controller: EXPRESS_CONTROLLER,
-        settings: CONNECT_PAYOUT_SETTINGS,
-        country: "GB",
-        email: caller.email ?? undefined,
-        capabilities: { transfers: { requested: true } },
-        business_profile: {
-          name: (team?.name as string | undefined) ?? undefined,
-          product_description: "Amateur football team collecting match fees and subs from its own players",
-        },
+      accountId = await createConnectAccount({
+        email: caller.email,
+        name: (team?.name as string | undefined)?.trim() || null,
+        productDescription: "Amateur football team collecting match fees and subs from its own players",
         metadata: { teamId, linkedBy: caller.id, type: "uniter_team" },
       });
-      accountId = account.id;
       const { error } = await adminSupabase.from("team_finance_accounts").insert({
         team_id: teamId, livemode: STRIPE_LIVEMODE, stripe_account_id: accountId, linked_by: caller.id,
       });

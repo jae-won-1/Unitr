@@ -880,9 +880,11 @@ with the venue portal's payout account,
 account-session secret by `/api/finance/account` action `session`. Stripe's
 hosted page (action `link`) stays as the fallback if the form won't load.
 The questions are Stripe's and can't be dropped — whoever receives the money
-must be identified. Accounts (teams' and venues') are created with controller
-properties, not the legacy `type` that live mode refuses with Uniter as losses
-collector, and with a **7-day payout delay** (`lib/connect-account.ts`), so a
+must be identified. Accounts (teams' and venues') are created through **Accounts v2**
+(`createConnectAccount` in `lib/connect-account.ts`) — Express dashboard,
+recipient configuration, Uniter as losses collector, which live mode refuses
+for any v1 account — and every later call stays on v1 with the account's id.
+They get a **7-day payout delay**, so a
 refund that reverses the transfer finds the money still in Stripe. Uniter
 does not refund payment requests; a member asks the team. A member
 pays by card; the charge names the team's account as its destination, and the

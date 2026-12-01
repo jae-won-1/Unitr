@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
-import { CONNECT_PAYOUT_SETTINGS, EXPRESS_CONTROLLER } from "@/lib/connect-account";
+import { createConnectAccount } from "@/lib/connect-account";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCallerId, ownsPitch, forbidden, unauthorized } from "@/lib/api-auth";
 
@@ -65,21 +65,17 @@ export async function POST(req: NextRequest) {
     }
 
     if (!accountId) {
-      const account = await stripe.accounts.create({
-        controller: EXPRESS_CONTROLLER,
-        settings: CONNECT_PAYOUT_SETTINGS,
-        country: "GB",
-        email: pitch.contact_email ?? undefined,
-        business_type: "company",
-        capabilities: { transfers: { requested: true } },
-        business_profile: { name: primary.name, product_description: "Football pitch hire" },
+      accountId = await createConnectAccount({
+        email: pitch.contact_email,
+        name: primary.name,
+        entityType: "company",
+        productDescription: "Football pitch hire",
         metadata: {
           venueOwnerId: ownerId ?? "",
           pitchId: pitch.id,
           type: "uniter_venue",
         },
       });
-      accountId = account.id;
     }
 
     // One account for the whole venue: stamp it on every pitch in the group.
