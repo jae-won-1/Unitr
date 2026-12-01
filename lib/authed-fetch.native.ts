@@ -46,5 +46,8 @@ export async function authedDelete(path: string, body: unknown): Promise<Respons
 }
 
 export async function authedGet(path: string): Promise<Response> {
-  return fetch(resolve(path), { headers: await authHeaders() });
+  // no-store, as on the web: these answers change the moment somebody pays or
+  // saves a card. React Native's fetch honours it by adding a cache-busting
+  // query parameter to the GET.
+  return fetch(resolve(path), { headers: await authHeaders(), cache: "no-store" });
 }
