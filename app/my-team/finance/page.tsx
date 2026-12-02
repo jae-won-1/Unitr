@@ -104,11 +104,19 @@ function RequestPost({ request, isLeader, canPayByCard, onOpen, onPay }: {
 
       {request.mine && (
         mineOwes > 0 ? (
-          <button type="button" disabled={!canPayByCard}
-            onClick={(e) => { e.stopPropagation(); onPay(); }}
-            className="w-full mt-3 py-2.5 rounded-btn bg-accent text-white font-bold text-sm disabled:opacity-40">
-            {isLeader ? `Pay your ${pounds(mineOwes)}` : `Pay ${pounds(mineOwes)}`}
-          </button>
+          <>
+            <button type="button" disabled={!canPayByCard}
+              onClick={(e) => { e.stopPropagation(); onPay(); }}
+              className="w-full mt-3 py-2.5 rounded-btn bg-accent text-white font-bold text-sm disabled:opacity-40">
+              {isLeader ? `Pay your ${pounds(mineOwes)}` : `Pay ${pounds(mineOwes)}`}
+            </button>
+            {/* Greyed, never hidden — so say why. */}
+            {!canPayByCard && (
+              <p className="mt-1.5 text-[11px] text-text-secondary leading-snug">
+                {isLeader ? "Card payments open once the team's bank account is linked." : CARD_BLOCKED}
+              </p>
+            )}
+          </>
         ) : !isLeader && (
           <p className="mt-3 text-[11px] font-bold text-accent-ink">You&apos;ve paid ✓</p>
         )
