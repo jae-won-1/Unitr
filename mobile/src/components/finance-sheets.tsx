@@ -32,6 +32,7 @@ import { Image } from 'expo-image';
 import { fmtDate } from '@/lib/settle-payments';
 import { feeOnTop, PAYMENT_FEE_ENABLED } from '@/lib/payment-fee';
 import {
+  afterAction,
   createRequest,
   failed,
   KIND_LABEL,
@@ -142,7 +143,7 @@ function sentOn(iso: string): string {
 // cash, take a mistaken tick back, remind, or drop a player added by mistake.
 // A payment made by card can't be unticked: that money arrived.
 export function RequestDetailSheet({
-  request,
+  request: loaded,
   isLeader,
   userId,
   canPayByCard,
@@ -173,17 +174,26 @@ export function RequestDetailSheet({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  // What the last action did, shown at once; the dashboard's reload replaces it.
+  const [request, setRequest] = useState<FinanceRequest>(loaded);
+  useEffect(() => setRequest(loaded), [loaded]);
 
   const act = async (action: RequestAction, playerId?: string) => {
     setBusy(`${action}:${playerId ?? ''}`);
     setError(null);
     const res = await requestAction(request.id, action, playerId);
-    if (failed(res)) setError(res.error);
-    else {
-      await onChanged();
-      if (action === 'cancel') onClose();
-    }
     setBusy(null);
+    if (failed(res)) {
+      setError(res.error);
+      return;
+    }
+    if (action === 'cancel') {
+      onClose();
+      void onChanged();
+      return;
+    }
+    setRequest((r) => afterAction(r, action, playerId));
+    void onChanged();
   };
 
   const mineOwes = owes(request.mine);

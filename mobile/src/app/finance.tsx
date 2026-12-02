@@ -538,16 +538,24 @@ function RequestPost({
 
       {request.mine &&
         (mineOwes > 0 ? (
-          <Pressable
-            onPress={onPay}
-            disabled={!canPayByCard || payDisabled}
-            style={[styles.primary, { marginTop: 12 }, (!canPayByCard || payDisabled) && { opacity: 0.4 }]}>
-            {paying ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.primaryText}>{isLeader ? `Pay your ${pounds(mineOwes)}` : `Pay ${pounds(mineOwes)}`}</Text>
+          <>
+            <Pressable
+              onPress={onPay}
+              disabled={!canPayByCard || payDisabled}
+              style={[styles.primary, { marginTop: 12 }, (!canPayByCard || payDisabled) && { opacity: 0.4 }]}>
+              {paying ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.primaryText}>{isLeader ? `Pay your ${pounds(mineOwes)}` : `Pay ${pounds(mineOwes)}`}</Text>
+              )}
+            </Pressable>
+            {/* Greyed, never hidden — so say why. */}
+            {!canPayByCard && (
+              <Text style={[styles.small, { marginTop: 6 }]}>
+                {isLeader ? "Card payments open once the team's bank account is linked." : CARD_BLOCKED}
+              </Text>
             )}
-          </Pressable>
+          </>
         ) : (
           !isLeader && <Text style={[styles.allPaid, { fontSize: 12, marginTop: 10 }]}>You&apos;ve paid ✓</Text>
         ))}
