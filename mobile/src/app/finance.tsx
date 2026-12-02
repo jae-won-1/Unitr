@@ -315,6 +315,7 @@ export default function TeamFinance() {
           userId={userId}
           requests={dashboard.requests}
           entrySpend={dashboard.entrySpend}
+          matchSpend={dashboard.matchSpend}
           onIssued={async () => {
             await reload();
             setTab('dashboard');
@@ -695,6 +696,7 @@ function SettleMatchFees({
   userId,
   requests,
   entrySpend,
+  matchSpend,
   onIssued,
 }: {
   teamId: string;
@@ -705,6 +707,8 @@ function SettleMatchFees({
   requests: FinanceRequest[];
   /** What the team paid by card to enter each event (dashboard.entrySpend). */
   entrySpend?: Record<string, number>;
+  /** …and for each friendly, keyed by matches.id (dashboard.matchSpend). */
+  matchSpend?: Record<string, number>;
   onIssued: () => void | Promise<void>;
 }) {
   const theme = useTheme();
@@ -729,10 +733,15 @@ function SettleMatchFees({
 
   const requestedMatches = new Set(requests.map((r) => r.matchId).filter(Boolean));
   const requestedEvents = new Set(requests.map((r) => r.openMatchId).filter(Boolean));
-  // An entry paid by card is shared at what the card was charged; the loader
-  // only knows the listing's price.
+  // An entry or a friendly paid by the team card is shared at what the card
+  // was charged; the loader only knows the listing's price.
   const priced = fixtures.map((f) => {
-    const paid = f.kind === 'tournament' && f.openMatchId ? entrySpend?.[f.openMatchId] : undefined;
+    const paid =
+      f.kind === 'tournament' && f.openMatchId
+        ? entrySpend?.[f.openMatchId]
+        : f.kind === 'match' && f.matchRowId
+          ? matchSpend?.[f.matchRowId]
+          : undefined;
     return paid && paid > 0 ? { ...f, teamPoolPence: paid } : f;
   });
   const unsettled = priced.filter(

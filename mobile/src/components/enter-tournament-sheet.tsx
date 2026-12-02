@@ -5,7 +5,8 @@
 // (docs/PAYMENT_PIVOT.md) — the phone has no team credit. The sheet asks
 // /api/tournaments/join for the price first (nothing charged), the leader
 // confirms the total with the fee and the card, then it is charged. If the
-// bank wants an approval it is finished here (handleNextAction) and the entry
+// bank wants an approval it is finished here (handleNextAction — on the
+// host's Stripe account for a venue's or a team's event) and the entry
 // recorded; the Stripe webhook records it too, so an app that dies after
 // paying still ends up entered. Calls are the shared lib/event-entry.ts.
 
@@ -18,6 +19,7 @@ import { router, type Href } from 'expo-router';
 import { fmtFee } from '@/lib/joining-fee';
 import { finishEntry, payEntry, quoteEntry, type EntryAnswer } from '@/lib/event-entry';
 import { cardLabel } from '@/lib/team-finance';
+import { onStripeAccount } from '~/payments';
 import { fmtKickoff } from '@/lib/match-dates';
 import type { Tournament } from '@/lib/game-feed';
 import { fonts, radius } from '~/theme';
@@ -56,7 +58,7 @@ export function EnterTournamentSheet({
   // An approved team-card payment whose entry isn't recorded yet. While it is
   // set, entering means "record what was paid for" — never a second charge.
   // A ref, not state: it's read in the same call that sets it.
-  const cardIntent = useRef<string | null>(null);
+  const cardIntent = useRef<{ id: string; account: string | null } | null>(null);
   const [needsCard, setNeedsCard] = useState(false);
   const target = { openMatchId: t.id, teamId, teamName };
 
@@ -90,7 +92,9 @@ export function EnterTournamentSheet({
 
   const enterWithTeamCard = async (): Promise<boolean> => {
     setNeedsCard(false);
-    if (cardIntent.current) return settle(await finishEntry(target, cardIntent.current));
+    if (cardIntent.current) {
+      return settle(await finishEntry(target, cardIntent.current.id, cardIntent.current.account));
+    }
 
     const quote = await quoteEntry(target);
     if (quote.kind !== 'quote') return settle(quote);
@@ -114,14 +118,18 @@ export function EnterTournamentSheet({
     const answer = await payEntry(target);
     if (answer.kind !== 'needs_action') return settle(answer);
 
-    // The bank wants the leader to approve the charge.
-    const { paymentIntent, error: actionError } = await handleNextAction(answer.clientSecret);
+    // The bank wants the leader to approve the charge — on the host's account
+    // when it is a venue's or a team's event, so the SDK is pointed there.
+    const approve = () => handleNextAction(answer.clientSecret);
+    const { paymentIntent, error: actionError } = answer.stripeAccountId
+      ? await onStripeAccount(answer.stripeAccountId, approve)
+      : await approve();
     if (actionError) {
       setError(actionError.message ?? "Your bank didn't approve the payment. Nothing was charged.");
       return false;
     }
-    if (paymentIntent) cardIntent.current = answer.paymentIntentId;
-    return settle(await finishEntry(target, answer.paymentIntentId));
+    if (paymentIntent) cardIntent.current = { id: answer.paymentIntentId, account: answer.stripeAccountId };
+    return settle(await finishEntry(target, answer.paymentIntentId, answer.stripeAccountId));
   };
 
   const enter = async () => {

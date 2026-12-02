@@ -55,6 +55,7 @@ import { EditProfileSheet } from '~/components/edit-profile-sheet';
 import { PlayerSheet } from '~/components/player-sheet';
 import { DeleteAccountButton } from '~/components/delete-account-button';
 import { PreviewModeSwitch } from '~/components/preview-mode';
+import { BuildInfo } from '~/components/build-info';
 import { LegalFooterLinks } from '~/components/legal-links';
 
 type Friend = { id: string; name: string; position: string | null };
@@ -289,6 +290,7 @@ export default function ProfileScreen() {
       <PreviewModeSwitch />
       <DeleteAccountButton userId={user.id} />
       <LegalFooterLinks />
+      <BuildInfo />
 
       <PlayerSheet playerId={viewing} viewerId={user.id} onClose={() => setViewing(null)} />
 

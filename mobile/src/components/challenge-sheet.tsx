@@ -1,102 +1,65 @@
 // Challenge a match post — the mobile port of components/ChallengePanel.tsx,
 // for the captain or a co-captain.
 //
-// The accept itself is the same server call the web makes:
-// /api/challenges/accept claims the post, reads the teams, fee and mode from
-// the database, writes the challenge, match, booking and "are you playing?"
-// rows, and takes each team's half of the pitch fee from its account — or
-// rolls back and says why. This sheet picks the pitch option and reports.
-//
-// Where it differs from the web is the shortfall, as in
-// enter-tournament-sheet.tsx: instead of a free-amount top-up, the captain is
-// offered exactly the gap, named — "£3 towards your half of the pitch vs
-// Ballers United" — and the challenge goes through automatically once it has
-// landed. Same money path underneath (/api/create-credits-intent, credited by
-// the Stripe webhook); no screen presents a balance to add money to. Once a
-// shortfall has been paid, a refusal for want of funds means the payment
-// hasn't landed yet — never a second offer to pay.
+// Each team pays its half of the pitch with its TEAM CARD (user, 2 Dec) —
+// there is no team credit. The calls are the shared lib/friendly.ts, the same
+// the web makes to /api/challenges/accept: a quote (nothing charged), then the
+// charge. The challenger's half goes straight to the venue — or, for a post
+// whose pitch is already paid for, to the posting team — and only once it is
+// paid is the match written and the poster's half charged; if the match can't
+// stand, the card is refunded (lib/friendly-server.ts). A bank approval is
+// finished here (handleNextAction, on the account the money goes to), and the
+// webhook records the match too, so an app that dies after approving still
+// ends matched.
 
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useStripe } from '@stripe/stripe-react-native';
+import { router, type Href } from 'expo-router';
 
 import { supabase } from '@/lib/supabase';
-import { authedPost } from '@/lib/authed-fetch';
-import { waitForCredit } from '@/lib/credit-sync';
 import { fmtFee } from '@/lib/joining-fee';
-import { TEAM_CREDIT_NON_REFUNDABLE } from '@/lib/team-credit-terms';
 import { fmtKickoff } from '@/lib/match-dates';
+import { cardLabel } from '@/lib/team-finance';
+import { finishFriendly, payFriendly, quoteFriendly, type FriendlyAnswer, type FriendlyTarget } from '@/lib/friendly';
 import type { MatchPost } from '@/lib/game-feed';
 import { fonts, radius } from '~/theme';
 import { useTheme } from '~/use-theme';
-import { paymentIntentIdFrom, useSaveCardChoice } from '~/payments';
-import { TopUpSheet } from '~/components/top-up-sheet';
-import { TOP_UP } from '~/store-review';
+import { onStripeAccount } from '~/payments';
 
 type Stage =
   | { kind: 'pick' }
-  | { kind: 'short'; shortPence: number; halfPence: number }
-  | { kind: 'waiting' } // paid, waiting for it to land before accepting
-  | { kind: 'taken' }
+  | { kind: 'waiting' } // paid and approved, the match not recorded yet
+  | { kind: 'taken'; refunded: boolean }
   | { kind: 'done' };
-
-// /api/create-credits-intent's minimum.
-const MIN_PAYMENT_PENCE = 100;
-
-type AcceptResult = {
-  code?: string;
-  error?: string;
-  shortfallPence?: number;
-  halfPence?: number;
-  matchId?: string;
-  pitchBookingId?: string | null;
-  feePence?: number;
-  pitchId?: string | null;
-};
 
 export function ChallengeSheet({
   post,
   teamId,
-  userId,
   onClose,
   onMatched,
 }: {
   post: MatchPost;
   teamId: string;
-  userId: string;
+  /** Kept for callers; the team card, not the leader's own card, pays. */
+  userId?: string;
   onClose: () => void;
   onMatched: () => void;
 }) {
   const theme = useTheme();
   const styles = makeStyles(theme);
-  const { initPaymentSheet, presentPaymentSheet } = useStripe();
-  const saveCard = useSaveCardChoice(userId);
+  const { handleNextAction } = useStripe();
 
   const [stage, setStage] = useState<Stage>({ kind: 'pick' });
   const [selected, setSelected] = useState<string | null>(post.pitchOptions.length === 1 ? post.pitchOptions[0].id : null);
   const [avail, setAvail] = useState<Record<string, boolean> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const paid = useRef(false);
-  // Testing builds pay a shortfall the web's way — the Top Up sheet, pre-filled
-  // with the gap — then retry by themselves (TOP_UP, src/store-review.ts).
-  // Store builds keep the named payment below.
-  const [topUpOpen, setTopUpOpen] = useState(false);
-  const afterTopUp = async (didPay: boolean) => {
-    setTopUpOpen(false);
-    if (!didPay) return;
-    paid.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      await tryAccept();
-    } catch {
-      setError("Couldn't reach Uniter. Try again.");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const [needsCard, setNeedsCard] = useState(false);
+  // An approved payment whose match isn't recorded yet. While it is set,
+  // confirming means "record what was paid for" — never a second charge.
+  const approved = useRef<{ target: FriendlyTarget; id: string; account: string } | null>(null);
 
   // Which pitch options are still free at this slot — the web's check. A
   // secured post already owns its booking, which is the pitch both teams play on.
@@ -124,83 +87,89 @@ export function ChallengeSheet({
   const feePence = pitch ? Math.round(pitch.price * 100) : 0;
   const halfPence = feePence - Math.ceil(feePence / 2); // the poster absorbs the odd penny
 
-  // One attempt. Returns true when the match is confirmed.
-  const tryAccept = async (): Promise<boolean> => {
-    if (!selected) return false;
-    const res = await authedPost('/api/challenges/accept', { postId: post.id, pitchOptionId: selected, teamId });
-    const data: AcceptResult = await res.json().catch(() => ({}));
-    if (data.matchId) {
-      // The route pays the venue itself.
+  // Every answer the accept route ends on but "quote". True when matched.
+  const settle = (answer: FriendlyAnswer): boolean => {
+    if (answer.kind === 'matched' || answer.kind === 'processing') {
+      approved.current = null;
       setStage({ kind: 'done' });
       onMatched();
       return true;
     }
-    if (data.code === 'TAKEN') {
-      setStage({ kind: 'taken' });
+    if (answer.kind === 'needs_card') {
+      setNeedsCard(true);
+      setError(answer.error);
       return false;
     }
-    if (data.code === 'SLOT_TAKEN') {
-      setAvail((prev) => ({ ...(prev ?? {}), [selected]: false }));
-      setSelected(null);
-      setStage({ kind: 'pick' });
-    }
-    if (data.code === 'SHORTFALL') {
-      if (paid.current) {
-        setStage({ kind: 'waiting' });
-        setError('Your payment hasn’t arrived yet — try again in a minute.');
+    if (answer.kind === 'refused') {
+      if (answer.refunded) approved.current = null;
+      if (answer.code === 'TAKEN') {
+        setStage({ kind: 'taken', refunded: Boolean(answer.refunded) });
         return false;
       }
-      setStage({ kind: 'short', shortPence: data.shortfallPence ?? halfPence, halfPence: data.halfPence ?? halfPence });
+      if (answer.code === 'SLOT_TAKEN' && selected) {
+        setAvail((prev) => ({ ...(prev ?? {}), [selected]: false }));
+        setSelected(null);
+      }
+      if (approved.current) {
+        setStage({ kind: 'waiting' });
+        setError("Your payment went through, but the match isn't confirmed yet. Try again in a moment — you won't be charged twice.");
+      } else {
+        setStage({ kind: 'pick' });
+        setError(answer.error);
+      }
+    }
+    return false;
+  };
+
+  const acceptWithTeamCard = async (): Promise<boolean> => {
+    setNeedsCard(false);
+    if (approved.current) {
+      const a = approved.current;
+      return settle(await finishFriendly(a.target, a.id, a.account));
+    }
+    if (!selected) return false;
+    const target: FriendlyTarget = { postId: post.id, pitchOptionId: selected, teamId };
+
+    const quote = await quoteFriendly(target);
+    if (quote.kind !== 'quote') return settle(quote);
+    const { halfPence: half, serviceFeePence, totalPence, secured } = quote.totals;
+    const goAhead = await new Promise<boolean>((resolve) => {
+      Alert.alert(
+        `Pay ${fmtFee(totalPence)}?`,
+        `Your half of the pitch, ${fmtFee(half)}${serviceFeePence > 0 ? `, plus a ${fmtFee(serviceFeePence)} service fee` : ''}. ` +
+          `Charged to the team card, ${cardLabel(quote.card)}, and paid to ${secured ? post.team : 'the venue'}.`,
+        [
+          { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+          { text: 'Pay', onPress: () => resolve(true) },
+        ],
+        { cancelable: true, onDismiss: () => resolve(false) },
+      );
+    });
+    if (!goAhead) return false;
+
+    const answer = await payFriendly(target);
+    if (answer.kind !== 'needs_action') return settle(answer);
+
+    // The bank wants the leader to approve the charge, which lives on the
+    // account the money goes to — so the SDK is pointed there.
+    const { paymentIntent, error: actionError } = await onStripeAccount(answer.stripeAccountId, () =>
+      handleNextAction(answer.clientSecret),
+    );
+    if (actionError) {
+      setError(actionError.message ?? "Your bank didn't approve the payment. Nothing was charged.");
       return false;
     }
-    setError(data.error ?? "Couldn't accept this match. Nothing was charged.");
-    return false;
+    if (paymentIntent) approved.current = { target, id: answer.paymentIntentId, account: answer.stripeAccountId };
+    return settle(await finishFriendly(target, answer.paymentIntentId, answer.stripeAccountId));
   };
 
   const accept = async () => {
     setBusy(true);
     setError(null);
     try {
-      await tryAccept();
+      await acceptWithTeamCard();
     } catch {
-      setError("Couldn't reach Uniter. Nothing was charged — try again.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const payShortfallAndAccept = async (shortPence: number) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const amount = Math.max(shortPence, MIN_PAYMENT_PENCE);
-      const { data: before } = await supabase.from('team_credits').select('balance_pence').eq('team_id', teamId).maybeSingle();
-      const res = await authedPost('/api/create-credits-intent', { amountPence: amount, teamId });
-      const data = await res.json();
-      if (!data.clientSecret) {
-        setError(data.error ?? 'Could not start the payment.');
-        return;
-      }
-      const init = await initPaymentSheet({ merchantDisplayName: 'Uniter', paymentIntentClientSecret: data.clientSecret });
-      if (init.error) {
-        setError(init.error.message);
-        return;
-      }
-      const present = await presentPaymentSheet();
-      if (present.error) {
-        if (present.error.code !== 'Canceled') setError(present.error.message);
-        return;
-      }
-      paid.current = true;
-      await saveCard.commit(paymentIntentIdFrom(data.clientSecret));
-      // Charged. The webhook records it a moment later; accept once it has,
-      // and never report a failure from here on — the money has moved.
-      setStage({ kind: 'waiting' });
-      const landed = await waitForCredit(teamId, before?.balance_pence ?? 0);
-      if (landed === null) return; // still on its way — the button below retries
-      await tryAccept();
-    } catch {
-      setError("Couldn't reach the payment service.");
+      setError("Couldn't reach Uniter. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -211,8 +180,7 @@ export function ChallengeSheet({
   };
 
   return (
-    <>
-    <Modal visible={!topUpOpen} transparent animationType="slide" onRequestClose={close}>
+    <Modal visible transparent animationType="slide" onRequestClose={close}>
       <Pressable style={styles.scrim} onPress={close}>
         <Pressable style={styles.sheet} onPress={() => {}}>
           <View style={styles.header}>
@@ -269,41 +237,25 @@ export function ChallengeSheet({
                   <Row label="Your team's half" value={fmtFee(halfPence)} styles={styles} accent />
                   <Text style={styles.small}>
                     {post.pitchSecured
-                      ? `${post.team} has already paid for the pitch — your half goes to them.`
-                      : 'Each team pays its own half from its account. Your players pay their share after the game.'}
+                      ? `${post.team} have already paid for the pitch — your half goes to them, from your team card.`
+                      : `Each team pays its half with its team card, straight to the venue. You'll see the total before anything is charged.`}
                   </Text>
                 </View>
               )}
-              <Text style={styles.creditNote}>{TEAM_CREDIT_NON_REFUNDABLE}</Text>
               {!!error && <Text style={styles.error}>{error}</Text>}
-              <Pressable onPress={accept} disabled={!pitch || busy} style={[styles.primary, (!pitch || busy) && { opacity: 0.5 }]}>
-                {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{pitch ? `Accept for ${fmtFee(halfPence)}` : 'Pick a pitch'}</Text>}
-              </Pressable>
-            </>
-          )}
-
-          {stage.kind === 'short' && (
-            <>
-              <Text style={styles.body}>
-                Your half of the pitch vs {post.team} is {fmtFee(stage.halfPence)}, and your squad&apos;s payments don&apos;t
-                cover all of it yet. Pay the remaining {fmtFee(Math.max(stage.shortPence, MIN_PAYMENT_PENCE))} now and the
-                match is confirmed straight after. Your squad can pay you back through their shares.
-              </Text>
-              {saveCard.offer && (
-                <Pressable onPress={() => saveCard.setChecked(!saveCard.checked)} style={styles.saveRow}>
-                  <Ionicons name={saveCard.checked ? 'checkbox' : 'square-outline'} size={20} color={saveCard.checked ? theme.accent : theme.textSecondary} />
-                  <Text style={styles.saveText}>Save this card for future payments</Text>
+              {needsCard && (
+                <Pressable
+                  onPress={() => {
+                    onClose();
+                    router.push('/finance' as Href);
+                  }}
+                  style={[styles.saveRow, { justifyContent: 'center' }]}>
+                  <Ionicons name="card-outline" size={18} color={theme.accentInk} />
+                  <Text style={[styles.saveText, { color: theme.accentInk }]}>Add a team card in Team finance</Text>
                 </Pressable>
               )}
-              {!!error && <Text style={styles.error}>{error}</Text>}
-              <Pressable onPress={() => (TOP_UP ? setTopUpOpen(true) : payShortfallAndAccept(stage.shortPence))} disabled={busy} style={[styles.primary, busy && { opacity: 0.6 }]}>
-                {busy ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <Text style={styles.primaryText}>
-                    {TOP_UP ? 'Top up team credit' : `Pay ${fmtFee(Math.max(stage.shortPence, MIN_PAYMENT_PENCE))} towards your half of the pitch`}
-                  </Text>
-                )}
+              <Pressable onPress={accept} disabled={!pitch || busy} style={[styles.primary, (!pitch || busy) && { opacity: 0.5 }]}>
+                {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{pitch ? 'Continue' : 'Pick a pitch'}</Text>}
               </Pressable>
             </>
           )}
@@ -313,7 +265,7 @@ export function ChallengeSheet({
               <Text style={styles.body}>
                 {busy
                   ? 'Payment taken — confirming the match…'
-                  : 'Your payment went through, but it hasn’t shown up yet. Give it a minute, then try again — you won’t be charged twice.'}
+                  : 'Your payment went through, but the match isn’t confirmed yet. Give it a moment, then try again — you won’t be charged twice.'}
               </Text>
               {!!error && <Text style={styles.error}>{error}</Text>}
               <Pressable onPress={accept} disabled={busy} style={[styles.primary, busy && { opacity: 0.6 }]}>
@@ -325,8 +277,8 @@ export function ChallengeSheet({
           {stage.kind === 'taken' && (
             <>
               <Text style={styles.body}>
-                {paid.current
-                  ? 'Another team took this match just before you. Your payment is safe in your team’s account and counts towards your next game.'
+                {stage.refunded
+                  ? 'Another team took this match just before you. Your team card has been refunded.'
                   : 'Another team challenged this post just before you. Nothing was charged.'}
               </Text>
               <Pressable onPress={onClose} style={styles.primary}>
@@ -339,8 +291,9 @@ export function ChallengeSheet({
             <>
               <Text style={styles.body}>
                 You&apos;re playing {post.team} on {fmtKickoff(post.match_date, pitch?.time ?? post.match_time)}
-                {pitch ? ` at ${pitch.name}` : ''}. Both squads have been asked whether they can play, and it&apos;s on
-                the Calendar — open it there to set the lineup.
+                {pitch ? ` at ${pitch.name}` : ''}. Your half was paid with the team card — ask your squad for their
+                shares in Team finance → Settle match fees. Both squads have been asked whether they can play, and
+                it&apos;s on the Calendar.
               </Text>
               <Pressable onPress={onClose} style={styles.primary}>
                 <Text style={styles.primaryText}>Done</Text>
@@ -350,16 +303,6 @@ export function ChallengeSheet({
         </Pressable>
       </Pressable>
     </Modal>
-    {TOP_UP && (
-      <TopUpSheet
-        visible={topUpOpen}
-        teamId={teamId}
-        userId={userId}
-        suggestedPence={stage.kind === 'short' ? stage.shortPence : undefined}
-        onClose={(didPay) => void afterTopUp(didPay)}
-      />
-    )}
-    </>
   );
 }
 
@@ -413,7 +356,6 @@ const makeStyles = (theme: ReturnType<typeof useTheme>) =>
     saveRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     saveText: { color: theme.textPrimary, fontFamily: fonts.medium, fontSize: 13 },
     error: { color: theme.danger, fontFamily: fonts.regular, fontSize: 12 },
-    creditNote: { color: theme.textSecondary, fontFamily: fonts.regular, fontSize: 11, lineHeight: 15 },
     primary: { backgroundColor: theme.accent, borderRadius: radius.btn, paddingVertical: 14, alignItems: 'center' },
     primaryText: { color: '#fff', fontFamily: fonts.bold, fontSize: 15, textAlign: 'center' },
   });
