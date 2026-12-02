@@ -14,10 +14,11 @@
 
 import { supabase } from "@/lib/supabase";
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? "";
+// Live or preview — chosen once at start-up (lib/app-env.native.ts).
+import { apiBaseUrl } from "@/lib/app-env";
 
 function resolve(path: string): string {
-  return `${API_BASE_URL}${path}`;
+  return `${apiBaseUrl()}${path}`;
 }
 
 async function authHeaders(): Promise<Record<string, string>> {

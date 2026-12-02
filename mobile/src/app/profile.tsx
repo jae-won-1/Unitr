@@ -37,7 +37,7 @@ import { supabase } from '@/lib/supabase';
 import { loadOwnCard } from '@/lib/own-card';
 import { authedPost } from '@/lib/authed-fetch';
 import { persistSavedCard } from '@/lib/save-card';
-import { STRIPE_TEST_MODE } from '@/lib/stripe-mode';
+import { stripeTestMode } from '@/lib/stripe-mode';
 import { useLeadership } from '@/lib/team-leadership';
 import {
   AGE_GROUPS,
@@ -54,6 +54,7 @@ import { useTheme } from '~/use-theme';
 import { EditProfileSheet } from '~/components/edit-profile-sheet';
 import { PlayerSheet } from '~/components/player-sheet';
 import { DeleteAccountButton } from '~/components/delete-account-button';
+import { PreviewModeSwitch } from '~/components/preview-mode';
 import { LegalFooterLinks } from '~/components/legal-links';
 
 type Friend = { id: string; name: string; position: string | null };
@@ -284,6 +285,8 @@ export default function ProfileScreen() {
         <Text style={styles.signOutText}>Sign out</Text>
       </Pressable>
 
+      {/* Testers only, and only when this build knows the preview server. */}
+      <PreviewModeSwitch />
       <DeleteAccountButton userId={user.id} />
       <LegalFooterLinks />
 
@@ -391,7 +394,7 @@ function PaymentMethod({
           Save a card so your share of match fees is charged automatically when your squad is
           confirmed.
         </Text>
-        {STRIPE_TEST_MODE && (
+        {stripeTestMode() && (
           // Testing runs Stripe in test mode against the live database: adding
           // a card here would replace this player's real one, and removing it
           // would remove the real one. So neither is offered (lib/stripe-mode.ts).
@@ -408,14 +411,14 @@ function PaymentMethod({
               </Text>
               <Text style={styles.cardRowSub}>Saved · ready for automatic payments</Text>
             </View>
-            {!STRIPE_TEST_MODE && (
+            {!stripeTestMode() && (
               <Pressable onPress={removeCard} hitSlop={8}>
                 <Text style={styles.remove}>Remove</Text>
               </Pressable>
             )}
           </View>
         )}
-        {!STRIPE_TEST_MODE && (
+        {!stripeTestMode() && (
           <Pressable onPress={addCard} disabled={busy} style={[styles.secondaryBtn, busy && { opacity: 0.6 }]}>
             {busy ? (
               <ActivityIndicator color={theme.accentInk} />

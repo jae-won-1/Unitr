@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -23,7 +23,9 @@ import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { RoleProvider, useRole } from '@/contexts/RoleContext';
 import { colors } from '~/theme';
 import { GenderPrompt } from '~/components/gender-prompt';
-import { STRIPE_PUBLISHABLE_KEY, stripeUrlScheme } from '~/payments';
+import { stripeUrlScheme } from '~/payments';
+import { loadAppEnv, stripePublishableKey } from '@/lib/app-env';
+import { PreviewPill } from '~/components/preview-mode';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -118,14 +120,25 @@ export default function RootLayout() {
     Poppins_800ExtraBold,
   });
 
-  if (!fontsLoaded) return null; // splash screen is still showing
+  // Live or preview mode (lib/app-env.native.ts) — read before anything
+  // renders, so no request ever goes to the other server.
+  const [envLoaded, setEnvLoaded] = useState(false);
+  const [preview, setPreview] = useState(false);
+  useEffect(() => {
+    void loadAppEnv().then((on) => {
+      setPreview(on);
+      setEnvLoaded(true);
+    });
+  }, []);
+
+  if (!fontsLoaded || !envLoaded) return null; // splash screen is still showing
 
   return (
-    // Test-mode publishableKey only — see mobile/.env. urlScheme: see
+    // The live key, or Stripe's test key in preview mode. urlScheme: see
     // stripeUrlScheme above. No merchantIdentifier: Apple Pay isn't offered
     // yet, and that prop is for nothing else.
     <StripeProvider
-      publishableKey={STRIPE_PUBLISHABLE_KEY}
+      publishableKey={stripePublishableKey()}
       urlScheme={stripeUrlScheme}>
       <AuthProvider>
         <RoleProvider>
@@ -139,6 +152,7 @@ export default function RootLayout() {
               }}
             />
           </Gate>
+          {preview && <PreviewPill />}
         </RoleProvider>
       </AuthProvider>
     </StripeProvider>

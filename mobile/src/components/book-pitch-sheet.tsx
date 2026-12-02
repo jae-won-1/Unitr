@@ -33,7 +33,7 @@ import { waitForCredit } from '@/lib/credit-sync';
 import { fmtFee } from '@/lib/joining-fee';
 import { feeOn, UNITER_FEE_ENABLED, UNITER_FEE_LABEL } from '@/lib/uniter-fee';
 import { bookingEndTime } from '@/lib/pitch-day';
-import { STRIPE_TEST_MODE } from '@/lib/stripe-mode';
+import { stripeTestMode } from '@/lib/stripe-mode';
 import { fonts, radius } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { onStripeAccount, paymentIntentIdFrom } from '~/payments';
@@ -115,7 +115,7 @@ export function BookPitchSheet({
     void loadBalance();
     // Never in Stripe test mode: the saved card is a live one a test key can't
     // charge (lib/stripe-mode.ts).
-    if (STRIPE_TEST_MODE) return;
+    if (stripeTestMode()) return;
     void loadOwnCard(userId).then((own) => {
       if (own?.customerId && own.paymentMethodId) setSavedCard({ brand: own.brand, last4: own.last4 });
     });

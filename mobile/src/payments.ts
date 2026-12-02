@@ -7,9 +7,9 @@ import * as Linking from 'expo-linking';
 
 import { loadOwnCard } from '@/lib/own-card';
 import { saveCardFromIntent } from '@/lib/save-card';
-import { STRIPE_TEST_MODE } from '@/lib/stripe-mode';
+import { stripeTestMode } from '@/lib/stripe-mode';
+import { stripePublishableKey } from '@/lib/app-env';
 
-export const STRIPE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? '';
 
 // Where a 3D Secure challenge or bank redirect sends the payer back to. In a
 // development or store build that is app.config.js's "uniter" scheme, but Expo Go
@@ -27,11 +27,11 @@ export const stripeUrlScheme =
 // intent. Pointed back at Uniter afterwards, whatever happened, so every
 // other payment in the app keeps working.
 export async function onStripeAccount<T>(stripeAccountId: string, run: () => Promise<T>): Promise<T> {
-  await initStripe({ publishableKey: STRIPE_PUBLISHABLE_KEY, urlScheme: stripeUrlScheme, stripeAccountId });
+  await initStripe({ publishableKey: stripePublishableKey(), urlScheme: stripeUrlScheme, stripeAccountId });
   try {
     return await run();
   } finally {
-    await initStripe({ publishableKey: STRIPE_PUBLISHABLE_KEY, urlScheme: stripeUrlScheme });
+    await initStripe({ publishableKey: stripePublishableKey(), urlScheme: stripeUrlScheme });
   }
 }
 
@@ -90,7 +90,7 @@ export function useSaveCardChoice(userId: string | undefined) {
   // case, and hiding the option until the answer lands is how it gets missed.
   // Never in Stripe test mode: the card could only be saved over the player's
   // live one, which lib/save-card.ts refuses (lib/stripe-mode.ts).
-  const offer = !!userId && hasSavedCard !== true && !STRIPE_TEST_MODE;
+  const offer = !!userId && hasSavedCard !== true && !stripeTestMode();
 
   return { offer, checked, setChecked, commit };
 }
