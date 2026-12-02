@@ -78,6 +78,7 @@ import {
 } from '~/components/finance-sheets';
 import { onStripeAccount, paymentIntentIdFrom } from '~/payments';
 import { TeamCardPanel } from '~/components/team-card-panel';
+import { BankAccountRow } from '~/components/bank-account-row';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
 
@@ -579,7 +580,9 @@ function AccountPanel({
       onNotice(
         res.account?.ready
           ? 'Bank account linked — your squad can now pay by card.'
-          : 'Stripe still needs a few details before the account can take payments. Tap Finish setting up to carry on.',
+          : res.account?.submitted
+            ? 'Stripe is checking the details — card payments switch on once it has finished.'
+            : 'Stripe still needs a few details before the account can take payments. Tap Finish setting up to carry on.',
       );
     }
     await onChanged();
@@ -616,44 +619,56 @@ function AccountPanel({
     }
   };
 
-  if (account.ready) {
-    return (
-      <View style={styles.linked}>
-        <Ionicons name="checkmark" size={18} color={theme.accentInk} />
-        <Text style={styles.linkedText}>
-          <Text style={{ fontFamily: fonts.bold }}>Bank account linked.</Text> Card payments go to{' '}
-          {account.linkedByMe ? 'your' : `${account.linkedByName ?? 'a leader'}'s`} linked account.
-        </Text>
-        {account.linkedByMe && (
-          <Pressable onPress={() => void go('dashboard')} disabled={busy} hitSlop={8}>
-            <Text style={[styles.linkText, busy && { opacity: 0.5 }]}>Payouts</Text>
-          </Pressable>
-        )}
-      </View>
-    );
-  }
+  // Linked and able to take payments: one row naming the bank, details on tap.
+  if (account.ready) return <BankAccountRow teamId={teamId} account={account} />;
+
+  // Answered everything Stripe asked; Stripe hasn't switched card payments on yet.
+  const checking = account.linked && account.submitted;
 
   return (
     <View style={styles.card}>
-      <Text style={styles.postTitle}>{account.linked ? 'Finish linking the bank account' : "Link the team's bank account"}</Text>
-      <Text style={[styles.small, { marginTop: 4, fontSize: 12, lineHeight: 17 }]}>
-        {account.linked && !account.linkedByMe
-          ? `${account.linkedByName ?? 'Another leader'} started linking the team's bank account and needs to finish it with Stripe. Until then players pay you directly and you tick them off.`
-          : "Players can then pay requests by card, Apple Pay or Google Pay, and the money goes straight to this account — Uniter never holds it. Use a club account, or one you keep just for the team. Stripe will ask who you are and for the bank details. Until it's linked, players pay you directly and you tick them off."}
+      <Text style={styles.postTitle}>
+        {checking
+          ? 'Stripe is checking the bank account'
+          : account.linked
+            ? 'Finish linking the bank account'
+            : "Link the team's bank account"}
       </Text>
-      {(!account.linked || account.linkedByMe) && (
-        <Pressable onPress={() => void go('link')} disabled={busy} style={[styles.primary, { marginTop: 12 }, busy && { opacity: 0.5 }]}>
-          {busy ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.primaryText}>{account.linked ? 'Finish setting up' : 'Link bank account'}</Text>
+      <Text style={[styles.small, { marginTop: 4, fontSize: 12, lineHeight: 17 }]}>
+        {checking
+          ? 'The details are in. Card payments switch on once Stripe has checked them — usually within minutes, sometimes a day or two. Until then players pay you directly and you tick them off.'
+          : account.linked && !account.linkedByMe
+            ? `${account.linkedByName ?? 'Another leader'} started linking the team's bank account and needs to finish it with Stripe. Until then players pay you directly and you tick them off.`
+            : "Players can then pay requests by card, Apple Pay or Google Pay, and the money goes straight to this account — Uniter never holds it. Use a club account, or one you keep just for the team. Stripe will ask who you are and for the bank details. Until it's linked, players pay you directly and you tick them off."}
+      </Text>
+      {checking ? (
+        <>
+          <Pressable onPress={() => void go('refresh')} disabled={busy} style={[styles.primary, { marginTop: 12 }, busy && { opacity: 0.5 }]}>
+            {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Check again</Text>}
+          </Pressable>
+          {account.linkedByMe && (
+            <Pressable onPress={() => void go('link')} disabled={busy} style={{ alignItems: 'center', paddingTop: 10 }}>
+              <Text style={[styles.small, { fontFamily: fonts.semibold, fontSize: 12 }]}>Stripe asking for more? Open setup again</Text>
+            </Pressable>
           )}
-        </Pressable>
-      )}
-      {account.linked && (
-        <Pressable onPress={() => void go('refresh')} disabled={busy} style={{ alignItems: 'center', paddingTop: 10 }}>
-          <Text style={[styles.small, { fontFamily: fonts.semibold, fontSize: 12 }]}>Check again</Text>
-        </Pressable>
+        </>
+      ) : (
+        <>
+          {(!account.linked || account.linkedByMe) && (
+            <Pressable onPress={() => void go('link')} disabled={busy} style={[styles.primary, { marginTop: 12 }, busy && { opacity: 0.5 }]}>
+              {busy ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.primaryText}>{account.linked ? 'Finish setting up' : 'Link bank account'}</Text>
+              )}
+            </Pressable>
+          )}
+          {account.linked && (
+            <Pressable onPress={() => void go('refresh')} disabled={busy} style={{ alignItems: 'center', paddingTop: 10 }}>
+              <Text style={[styles.small, { fontFamily: fonts.semibold, fontSize: 12 }]}>Check again</Text>
+            </Pressable>
+          )}
+        </>
       )}
       {!!error && <Text style={styles.error}>{error}</Text>}
     </View>
