@@ -1,5 +1,6 @@
 import { adminSupabase } from "@/lib/supabase-admin";
 import { stripe } from "@/lib/stripe";
+import { venueAccountForPitch } from "@/lib/venue-account";
 
 // Paying a venue: transfer the pitch fee from Uniter's Stripe balance to the
 // venue's connected account. This is the CASH counterpart to the in-app credit
@@ -67,14 +68,17 @@ export async function payoutCeilingPence(p: VenuePayout): Promise<number | null>
 export async function payVenue(p: VenuePayout): Promise<PayoutOutcome> {
   const { pitchId, bookingId, matchId, teamId, openMatchId } = p;
 
-  const { data: pitch } = await adminSupabase
+  const { data: pitchRow } = await adminSupabase
     .from("pitches")
-    .select("id, name, stripe_account_id")
+    .select("id, name")
     .eq("id", pitchId)
     .maybeSingle();
-  if (!pitch?.stripe_account_id) {
+  // The venue's account in this Stripe mode (lib/venue-account.ts).
+  const { account } = await venueAccountForPitch(pitchId);
+  if (!pitchRow || !account) {
     return { status: 409, body: { error: "This venue has not connected a payout account yet." } };
   }
+  const pitch = { id: pitchRow.id as string, name: pitchRow.name as string, stripe_account_id: account.stripeAccountId };
 
   // Idempotency: don't pay the same booking twice. Tournament buy-ins have no
   // individual booking (every team shares the tournament's one reservation),

@@ -3,7 +3,7 @@ import { adminSupabase } from "@/lib/supabase-admin";
 import { stripe } from "@/lib/stripe";
 import { getCaller, isTeamLeader, forbidden, unauthorized } from "@/lib/api-auth";
 import { paymentRateLimit } from "@/lib/rate-limit";
-import { ensureStripeCustomer } from "@/lib/stripe-customer";
+import { venueAccountForPitch } from "@/lib/venue-account";
 import { feeOn } from "@/lib/uniter-fee";
 import { isKickoffPast } from "@/lib/match-dates";
 import { pitchFormatFor } from "@/lib/formations";
@@ -36,8 +36,18 @@ import { payVenue } from "@/lib/venue-payout";
 // Errors carry a `code`: SLOT_TAKEN, SHORTFALL (with shortfallPence),
 // REQUIRES_ACTION (the saved card needs the payer — use the card form).
 //
-// Paying the venue (Stripe Connect, test mode) happens here too, best-effort,
-// capped by a booking row this route wrote.
+// WHERE THE MONEY GOES (user, 2 Dec). A booking paid by card is a DIRECT
+// charge on the venue's own Stripe account (lib/venue-account.ts): it is the
+// venue's money the moment it is paid, Stripe pays it out to the venue's bank
+// and takes its processing fee from the venue, and Uniter never holds it.
+// Uniter's own fee, if any, is the application fee. So a venue must have
+// linked a payout account before it can take a booking by card. The card form
+// has to confirm on that account — the intent's reply names it
+// (`stripeAccountId`), and "card" sends it back. A saved card lives on
+// Uniter's account, so it is copied onto the venue's for the charge.
+//
+// Team credit is money Uniter already holds, so a credit booking still reaches
+// the venue by transfer (payVenue), best-effort, capped by the booking row.
 
 type Method = "credit" | "saved_card" | "intent" | "card";
 
@@ -123,6 +133,30 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "That pitch has no price set." }, { status: 409 });
     }
 
+    // The venue's account, which every card payment is made on.
+    const byCard = method !== "credit";
+    let venueAccountId: string | null = null;
+    if (byCard) {
+      const { account } = await venueAccountForPitch(pitchId);
+      if (method === "card") {
+        // Finishing a payment already made: it must be on this venue's account.
+        venueAccountId = String(body.stripeAccountId ?? "");
+        if (!account || account.stripeAccountId !== venueAccountId) {
+          return forbidden("That payment wasn't made to this venue.");
+        }
+      } else {
+        if (!account?.chargesReady) {
+          return fail(409, "VENUE_NOT_READY", "This venue hasn't set up card payments yet, so it can't be booked by card.");
+        }
+        venueAccountId = account.stripeAccountId;
+      }
+    }
+    const onVenue = venueAccountId ? { stripeAccount: venueAccountId } : undefined;
+    // A refund Uniter makes hands back its fee as well as the venue's share.
+    const refundFee = uniterFeePence > 0 ? { refund_application_fee: true } : {};
+    // Uniter's fee, taken out of the charge as the application fee.
+    const applicationFee = uniterFeePence > 0 ? { application_fee_amount: uniterFeePence } : {};
+
     // ── card: the intent this route minted has been confirmed ──
     // Idempotent on the intent: a retry after a dropped response finds the
     // booking it already made rather than making a second one.
@@ -134,7 +168,7 @@ export async function POST(req: NextRequest) {
         .from("pitch_bookings").select("id, post_id").eq("stripe_payment_intent_id", intentId).maybeSingle();
       if (already) return NextResponse.json({ ok: true, bookingId: already.id, posted: Boolean(already.post_id) });
 
-      const pi = await stripe.paymentIntents.retrieve(intentId);
+      const pi = await stripe.paymentIntents.retrieve(intentId, {}, onVenue);
       const m = pi.metadata ?? {};
       if (m.type !== "pitch_booking" || m.playerId !== callerId || m.pitchId !== pitchId || m.date !== date || m.time !== time) {
         return forbidden("That payment wasn't for this booking.");
@@ -148,7 +182,7 @@ export async function POST(req: NextRequest) {
       if (!(await slotIsFree(pitchId, date, time))) {
         // Paid for an hour someone else took while the card form was open:
         // hand the money straight back.
-        await stripe.refunds.create({ payment_intent: intentId }).catch((e) =>
+        await stripe.refunds.create({ payment_intent: intentId, ...refundFee }, onVenue).catch((e) =>
           console.error(`book/pitch: refund failed for ${intentId}:`, e));
         return fail(409, "SLOT_TAKEN", "Someone booked that hour while you were paying. Your payment has been refunded.", { refunded: true });
       }
@@ -158,20 +192,21 @@ export async function POST(req: NextRequest) {
 
     // ── intent: open a card payment for the right amount; book nothing ──
     if (method === "intent") {
-      const customer = await ensureStripeCustomer(callerId, caller.email);
+      // No customer and no "save this card": the payer's customer lives on
+      // Uniter's account, not the venue's.
       const pi = await stripe.paymentIntents.create({
         amount: totalPence,
         currency: "gbp",
-        customer,
-        setup_future_usage: "off_session",
         automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+        ...applicationFee,
         metadata: {
           type: "pitch_booking", playerId: callerId, pitchId, date, time,
           pitchShare: pitchFeePence, uniterFee: uniterFeePence,
         },
-        description: `Uniter pitch booking — ${pitch.name}, ${date} ${time}`,
-      });
-      return NextResponse.json({ clientSecret: pi.client_secret, amountPence: totalPence });
+        description: `Pitch booking — ${pitch.name}, ${date} ${time}`,
+        ...(caller.email ? { receipt_email: caller.email } : {}),
+      }, onVenue);
+      return NextResponse.json({ clientSecret: pi.client_secret, amountPence: totalPence, stripeAccountId: venueAccountId });
     }
 
     // ── credit: checked up front for a clear answer; debited after the row ──
@@ -194,19 +229,26 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "No saved card." }, { status: 400 });
       }
       try {
+        // The card is on the payer's customer on Uniter's account; a direct
+        // charge needs a copy of it on the venue's account.
+        const copy = await stripe.paymentMethods.create({
+          customer: profile.stripe_customer_id,
+          payment_method: profile.stripe_payment_method_id,
+        }, onVenue);
         const pi = await stripe.paymentIntents.create({
           amount: totalPence,
           currency: "gbp",
-          customer: profile.stripe_customer_id,
-          payment_method: profile.stripe_payment_method_id,
+          payment_method: copy.id,
+          payment_method_types: ["card"],
           off_session: true,
           confirm: true,
+          ...applicationFee,
           metadata: {
             type: "pitch_booking", playerId: callerId, pitchId, date, time,
             pitchShare: pitchFeePence, uniterFee: uniterFeePence,
           },
-          description: `Uniter pitch booking — ${pitch.name}, ${date} ${time}`,
-        });
+          description: `Pitch booking — ${pitch.name}, ${date} ${time}`,
+        }, onVenue);
         if (pi.status !== "succeeded") {
           return fail(402, "REQUIRES_ACTION", "Your bank wants to confirm this payment — enter the card instead.");
         }
@@ -254,7 +296,7 @@ export async function POST(req: NextRequest) {
     if (bookingErr || !booking) {
       console.error("book/pitch: booking insert failed:", bookingErr?.message);
       if (paidByCard && intentId) {
-        await stripe.refunds.create({ payment_intent: intentId }).catch((e) =>
+        await stripe.refunds.create({ payment_intent: intentId, ...refundFee }, onVenue).catch((e) =>
           console.error(`book/pitch: refund failed for ${intentId}:`, e));
         return NextResponse.json({ error: "Couldn't complete the booking. Your payment has been refunded." }, { status: 500 });
       }
@@ -300,10 +342,23 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Pay the venue its fee. Best-effort: an unconnected venue is recorded as a
-    // failed transfer and must not undo a paid booking.
-    await payVenue({ pitchId, bookingId: booking.id, teamId, amountPence: pitchFeePence })
-      .catch((e) => console.error("book/pitch: venue payout failed:", e));
+    if (method === "credit") {
+      // Credit is Uniter's money: send the venue its fee. Best-effort — an
+      // unconnected venue is recorded as a failed transfer and must not undo
+      // a paid booking.
+      await payVenue({ pitchId, bookingId: booking.id, teamId, amountPence: pitchFeePence })
+        .catch((e) => console.error("book/pitch: venue payout failed:", e));
+    } else {
+      // Paid straight to the venue. Recorded where the venue's Reports read
+      // its takings, with no transfer behind it.
+      await adminSupabase.from("venue_transfers").insert({
+        pitch_id: pitchId, booking_id: booking.id, team_id: teamId,
+        stripe_account_id: venueAccountId, stripe_transfer_id: null,
+        amount_pence: pitchFeePence, status: "paid",
+      }).then(({ error }) => {
+        if (error) console.error("book/pitch: couldn't record venue takings:", error.message);
+      });
+    }
 
     // "Lock in a pitch first": the booking becomes a secured match post any
     // team can take straight away, filed under the team's captain.

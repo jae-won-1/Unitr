@@ -1,4 +1,6 @@
+import type Stripe from "stripe";
 import { stripe } from "@/lib/stripe";
+import type { BankAccountDetails } from "@/lib/team-finance";
 
 // How Uniter's Connect accounts (teams' linked bank accounts and venues'
 // payout accounts) are created.
@@ -61,3 +63,42 @@ export function canTakeCards(account: { capabilities?: { card_payments?: string 
 
 /** Where a leader manages the account: Stripe's own dashboard, under their own login. */
 export const STRIPE_DASHBOARD_URL = "https://dashboard.stripe.com/";
+
+const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+
+function payoutSchedule(s: Stripe.Account.Settings.Payouts.Schedule | undefined): string | null {
+  if (!s) return null;
+  const after = typeof s.delay_days === "number" && s.delay_days > 0
+    ? `, ${s.delay_days} day${s.delay_days === 1 ? "" : "s"} after each payment` : "";
+  switch (s.interval) {
+    case "daily": return `Daily${after}`;
+    case "weekly": return `Weekly${s.weekly_anchor && DAYS.includes(s.weekly_anchor) ? ` on ${cap(s.weekly_anchor)}s` : ""}${after}`;
+    case "monthly": return `Monthly${s.monthly_anchor ? ` on day ${s.monthly_anchor}` : ""}${after}`;
+    case "manual": return "When the account holder asks, in Stripe";
+    default: return null;
+  }
+}
+
+/**
+ * The bank Stripe pays an account's money into (a team's or a venue's): the
+ * default for pounds, else the first bank account on it. Stripe only gives out
+ * the last 4 digits of the number, and the sort code.
+ */
+export function bankDetails(account: Stripe.Account): BankAccountDetails {
+  const banks = (account.external_accounts?.data ?? [])
+    .filter((e): e is Stripe.BankAccount => e.object === "bank_account");
+  const bank = banks.find((b) => b.default_for_currency && b.currency === "gbp") ?? banks[0] ?? null;
+  const routing = bank?.routing_number?.replace(/\D/g, "") ?? "";
+  return {
+    bankName: bank?.bank_name ?? null,
+    last4: bank?.last4 ?? null,
+    sortCode: routing.length === 6 ? routing.replace(/(\d{2})(\d{2})(\d{2})/, "$1-$2-$3") : null,
+    cardPayments: canTakeCards(account),
+    payouts: account.payouts_enabled ?? false,
+    payoutSchedule: payoutSchedule(account.settings?.payouts?.schedule),
+    needsAttention: Boolean(account.requirements?.disabled_reason)
+      || (account.requirements?.currently_due?.length ?? 0) > 0
+      || (account.requirements?.past_due?.length ?? 0) > 0,
+  };
+}

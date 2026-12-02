@@ -2,59 +2,57 @@ import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCallerId, ownsPitch, forbidden, unauthorized } from "@/lib/api-auth";
+import { bankDetails, canTakeCards, STRIPE_DASHBOARD_URL } from "@/lib/connect-account";
+import { loadVenueAccount, saveVenueAccount } from "@/lib/venue-account";
+import type { VenuePayoutStatus } from "@/lib/team-finance";
 
-// Refresh a VENUE's payout status from Stripe. The venue's pitches all share
-// one connected account, so the answer is mirrored onto every pitch row in
-// the group — `pitches.payouts_enabled` tracks whether the venue's account
-// can actually receive transfers.
+export const dynamic = "force-dynamic";
+
+// Where a VENUE's payout account stands, asked of Stripe and saved
+// (lib/venue-account.ts) — the venue counterpart of /api/finance/account's
+// refresh + details. One account covers every pitch the venue owns.
+//
+// `ready` is what matters for bookings: card bookings are direct charges on
+// the venue's account, so it has to be able to take a card payment.
 export async function POST(req: NextRequest) {
   try {
-    // Reads a Connect account's KYC state and writes payouts_enabled across
-    // the venue's pitches — the venue's own manager, or an admin.
     const callerId = await getCallerId(req);
     if (!callerId) return unauthorized();
 
-    const { pitchId } = await req.json();
-    if (!pitchId) {
-      return NextResponse.json({ error: "Missing pitchId" }, { status: 400 });
-    }
-    if (!(await ownsPitch(callerId, pitchId))) {
-      return forbidden("That pitch belongs to another venue.");
-    }
+    const { pitchId } = await req.json().catch(() => ({}));
+    if (!pitchId) return NextResponse.json({ error: "Missing pitchId" }, { status: 400 });
+    if (!(await ownsPitch(callerId, pitchId))) return forbidden("That pitch belongs to another venue.");
 
     const { data: pitch } = await adminSupabase
-      .from("pitches")
-      .select("id, venue_owner_id, stripe_account_id, payouts_enabled")
-      .eq("id", pitchId)
-      .maybeSingle();
-    if (!pitch) {
-      return NextResponse.json({ error: "Pitch not found" }, { status: 404 });
-    }
-    if (!pitch.stripe_account_id) {
-      return NextResponse.json({ connected: false, payoutsEnabled: false });
-    }
+      .from("pitches").select("venue_owner_id").eq("id", pitchId).maybeSingle();
+    const ownerId = pitch?.venue_owner_id as string | null;
+    if (!ownerId) return NextResponse.json({ error: "Pitch not found" }, { status: 404 });
 
-    const account = await stripe.accounts.retrieve(pitch.stripe_account_id);
-    // "Can this account receive our transfers?" — the transfers capability is
-    // what stripe.transfers.create checks, so that's what we mirror.
-    const payoutsEnabled = account.capabilities?.transfers === "active";
-
-    // Mirror onto every pitch sharing this venue account.
-    const update = adminSupabase.from("pitches").update({ payouts_enabled: payoutsEnabled });
-    if (pitch.venue_owner_id) {
-      await update.eq("venue_owner_id", pitch.venue_owner_id).eq("stripe_account_id", pitch.stripe_account_id);
-    } else {
-      await update.eq("id", pitch.id);
+    const existing = await loadVenueAccount(ownerId);
+    if (!existing) {
+      const none: VenuePayoutStatus = { connected: false, submitted: false, ready: false, payoutsEnabled: false, details: null };
+      return NextResponse.json(none);
     }
 
-    return NextResponse.json({
-      connected: true,
-      payoutsEnabled,
-      accountId: pitch.stripe_account_id,
+    const account = await stripe.accounts.retrieve(existing.stripeAccountId);
+    const flags = {
       detailsSubmitted: account.details_submitted ?? false,
-    });
+      chargesReady: canTakeCards(account),
+      payoutsEnabled: account.payouts_enabled ?? false,
+    };
+    await saveVenueAccount(ownerId, existing.stripeAccountId, flags);
+
+    const body: VenuePayoutStatus = {
+      connected: true,
+      submitted: flags.detailsSubmitted,
+      ready: flags.chargesReady,
+      payoutsEnabled: flags.payoutsEnabled,
+      details: bankDetails(account),
+      dashboardUrl: STRIPE_DASHBOARD_URL,
+    };
+    return NextResponse.json(body);
   } catch (err) {
     console.error("Connect account-status error:", err);
-    return NextResponse.json({ error: "Could not check account status" }, { status: 500 });
+    return NextResponse.json({ error: "Could not check the payout account. Try again in a moment." }, { status: 500 });
   }
 }
