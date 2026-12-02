@@ -183,6 +183,35 @@ export function owes(m: { amountPence: number; paidPence: number } | null | unde
   return m ? Math.max(0, m.amountPence - m.paidPence) : 0;
 }
 
+/**
+ * The request as it will look once a leader's tick, untick, reminder or
+ * removal has saved — so the sheet shows it at once instead of waiting on a
+ * whole dashboard reload (which asks Stripe about the team card too). The
+ * reload that follows replaces it with the server's figures.
+ */
+export function afterAction(r: FinanceRequest, action: RequestAction, playerId: string | undefined): FinanceRequest {
+  if (!playerId) return r;
+  const now = new Date().toISOString();
+  const change = (m: RequestMember): RequestMember | null => {
+    if (m.playerId !== playerId) return m;
+    if (action === "mark_paid") return { ...m, paidPence: m.amountPence, paidVia: "manual", paidAt: now };
+    if (action === "mark_unpaid") return { ...m, paidPence: 0, paidVia: null, paidAt: null };
+    if (action === "remind") return { ...m, remindedAt: now };
+    if (action === "remove_member") return null;
+    return m;
+  };
+  const members = r.members.map(change).filter((m): m is RequestMember => m !== null);
+  const mine = r.mine ? change(r.mine) : null;
+  return {
+    ...r,
+    members,
+    mine,
+    memberCount: members.length,
+    paidCount: members.filter((m) => owes(m) === 0).length,
+    outstandingPence: members.reduce((sum, m) => sum + owes(m), 0),
+  };
+}
+
 /** Nothing left to collect on it — for the viewer's own view of the request. */
 export function isComplete(r: FinanceRequest): boolean {
   return r.outstandingPence === 0;

@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import BottomSheet from "@/components/BottomSheet";
 import { fmtDate } from "@/lib/settle-payments";
 import {
-  failed, KIND_LABEL, owes, pounds, requestAction,
+  afterAction, failed, KIND_LABEL, owes, pounds, requestAction,
   type FinanceRequest, type RequestAction, type RequestMember,
 } from "@/lib/team-finance";
 
@@ -20,7 +20,7 @@ function sentOn(iso: string): string {
 }
 
 export default function RequestDetailSheet({
-  request, isLeader, userId, canPayByCard, cardBlockedReason, onClose, onChanged, onPay,
+  request: loaded, isLeader, userId, canPayByCard, cardBlockedReason, onClose, onChanged, onPay,
 }: {
   request: FinanceRequest;
   isLeader: boolean;
@@ -36,17 +36,19 @@ export default function RequestDetailSheet({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  // What the last action did, shown at once; the dashboard's reload replaces it.
+  const [request, setRequest] = useState<FinanceRequest>(loaded);
+  useEffect(() => { setRequest(loaded); }, [loaded]);
 
   const act = async (action: RequestAction, playerId?: string) => {
     setBusy(`${action}:${playerId ?? ""}`);
     setError(null);
     const res = await requestAction(request.id, action, playerId);
-    if (failed(res)) setError(res.error);
-    else {
-      await onChanged();
-      if (action === "cancel") onClose();
-    }
     setBusy(null);
+    if (failed(res)) { setError(res.error); return; }
+    if (action === "cancel") { onClose(); void onChanged(); return; }
+    setRequest((r) => afterAction(r, action, playerId));
+    void onChanged();
   };
 
   const mineOwes = owes(request.mine);
