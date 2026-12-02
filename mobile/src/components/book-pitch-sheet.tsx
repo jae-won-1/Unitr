@@ -36,7 +36,7 @@ import { bookingEndTime } from '@/lib/pitch-day';
 import { STRIPE_TEST_MODE } from '@/lib/stripe-mode';
 import { fonts, radius } from '~/theme';
 import { useTheme } from '~/use-theme';
-import { paymentIntentIdFrom, useSaveCardChoice } from '~/payments';
+import { onStripeAccount, paymentIntentIdFrom } from '~/payments';
 import { TopUpSheet } from '~/components/top-up-sheet';
 import { TOP_UP } from '~/store-review';
 
@@ -52,6 +52,8 @@ type RouteReply = {
   posted?: boolean;
   newBalancePence?: number | null;
   clientSecret?: string;
+  /** The venue's Stripe account the card payment is made on. */
+  stripeAccountId?: string;
 };
 
 const fmtDay = (iso: string) =>
@@ -83,7 +85,8 @@ export function BookPitchSheet({
   const theme = useTheme();
   const styles = makeStyles(theme);
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
-  const saveCard = useSaveCardChoice(userId);
+  // No "save this card": a booking is paid on the venue's own Stripe account
+  // (app/api/book/pitch), where a saved card would be the venue's.
 
   const pitchFeePence = Math.round(pitch.price_per_hour * 100);
   const uniterFeePence = feeOn(pitchFeePence);
@@ -97,8 +100,9 @@ export function BookPitchSheet({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Result | null>(null);
   const [topUpOpen, setTopUpOpen] = useState(false);
-  // A card payment that has gone through but not yet been booked.
-  const paidIntent = useRef<string | null>(null);
+  // A card payment that has gone through but not yet been booked, and the
+  // venue's Stripe account it was made on.
+  const paidIntent = useRef<{ intentId: string; stripeAccountId: string } | null>(null);
   const [needsFinish, setNeedsFinish] = useState(false);
 
   const loadBalance = async () => {
@@ -174,13 +178,12 @@ export function BookPitchSheet({
   };
 
   const finishCardBooking = async () => {
-    const intentId = paidIntent.current;
-    if (!intentId) return;
+    const paid = paidIntent.current;
+    if (!paid) return;
     setBusy(true);
     setError(null);
     try {
-      const ok = settle(await book({ method: 'card', paymentIntentId: intentId }));
-      if (ok) await saveCard.commit(intentId);
+      settle(await book({ method: 'card', paymentIntentId: paid.intentId, stripeAccountId: paid.stripeAccountId }));
     } catch {
       setNeedsFinish(true);
       setError("Your payment went through, but Uniter couldn't be reached to finish the booking. Try again — you won't be charged twice.");
@@ -191,21 +194,24 @@ export function BookPitchSheet({
 
   const payByCardSheet = async () => {
     const d = await book({ method: 'intent' });
-    if (!d.clientSecret) {
+    if (!d.clientSecret || !d.stripeAccountId) {
       settle(d);
       return;
     }
-    const init = await initPaymentSheet({ merchantDisplayName: 'Uniter', paymentIntentClientSecret: d.clientSecret });
-    if (init.error) {
-      setError(init.error.message);
+    const clientSecret = d.clientSecret;
+    // A direct charge on the venue's own account: the SDK is pointed at it for
+    // the sheet, and back at Uniter afterwards (src/payments.ts).
+    const outcome = await onStripeAccount(d.stripeAccountId, async () => {
+      const init = await initPaymentSheet({ merchantDisplayName: pitch.name, paymentIntentClientSecret: clientSecret });
+      if (init.error) return init.error;
+      const present = await presentPaymentSheet();
+      return present.error ?? null;
+    });
+    if (outcome) {
+      if (outcome.code !== 'Canceled') setError(outcome.message);
       return;
     }
-    const present = await presentPaymentSheet();
-    if (present.error) {
-      if (present.error.code !== 'Canceled') setError(present.error.message);
-      return;
-    }
-    paidIntent.current = paymentIntentIdFrom(d.clientSecret);
+    paidIntent.current = { intentId: paymentIntentIdFrom(clientSecret), stripeAccountId: d.stripeAccountId };
     setNeedsFinish(true);
     await finishCardBooking();
   };
@@ -359,14 +365,7 @@ export function BookPitchSheet({
                           <Text style={styles.link}>Change</Text>
                         </Pressable>
                       </View>
-                    ) : (
-                      saveCard.offer && (
-                        <Pressable onPress={() => saveCard.setChecked(!saveCard.checked)} style={styles.saveRow}>
-                          <Ionicons name={saveCard.checked ? 'checkbox' : 'square-outline'} size={20} color={saveCard.checked ? theme.accent : theme.textSecondary} />
-                          <Text style={styles.saveText}>Save this card for future payments</Text>
-                        </Pressable>
-                      )
-                    )}
+                    ) : null}
                     <Pressable onPress={payByCard} disabled={busy} style={[styles.primary, busy && { opacity: 0.6 }]}>
                       {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Pay {fmtFee(totalPence)}</Text>}
                     </Pressable>
