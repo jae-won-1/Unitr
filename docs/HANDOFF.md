@@ -19,7 +19,30 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   The phone keeps one Members list with join requests on top; Scout and
   Watchlist have no phone screen (the Transfer Market is its own screen).
 
-## Latest — 2026-12-02, Claude Code: venue payouts, preview mode, finance fixes
+## Latest — 2026-12-02 (later), Claude Code: everything by team card
+
+- **Friendlies** (`/api/challenges/accept`, `lib/friendly-server.ts`, client
+  `lib/friendly.ts`, web `ChallengePanel`, phone `challenge-sheet`): each team
+  pays its half with its team card, direct to the venue (secured post: to the
+  posting team's linked account). Challenger pays first (bank approval on the
+  payee's account), then the match is written and the poster charged
+  off-session; refunded if it can't stand. Webhook finishes it too.
+- **Event entries**: `/api/tournaments/join` is team card only, for every
+  host; a venue's or team's event is a direct charge on the host's account
+  (`entryPayee`), finish and refunds on that account. Credit path removed.
+- `chargeTeamCard` (`lib/team-card-server.ts`) is the one team payment;
+  `/api/book/pitch` uses it. Settle match fees reads `matchSpend` for friendlies.
+- **Venue bug**: `supabase_venue_payout_accounts.sql` backfilled a TEST
+  account as live, so the venue could never link. `forgetVenueAccount` drops
+  such a row on the next status check / link (keeps it as the test one).
+- **Card / bank shown as unlinked on the user's phone after a restart — not
+  reproduced.** Live DB and Stripe hold both (card ••2889 saved 01:44 and again
+  17:47; account ready), and the server code returns them for the captain.
+  Phone Profile now shows `Uniter 0.2.0 · update <time>` (`build-info.tsx`) to
+  check which bundle a device runs. Ask for that line and a screenshot.
+- Not tested end to end with real cards: friendlies and venue/team entries.
+
+## 2026-12-02, Claude Code: venue payouts, preview mode, finance fixes
 
 - **Team finance**: the linked bank account is a row (bank ••last4) opening its
   details (`/api/finance/account` action `details`); ticks in a request's sheet
@@ -37,7 +60,7 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
 - Not verified on a device: the user reported a test request missing from the
   dashboard and errors when ticking; the phone may have been on an old update.
   Ask for the exact error if it recurs.
-- Still destination charges: event entries to a venue's or team's event.
+- (Superseded above: event entries are direct charges now.)
 
 ## 2026-11-28, Claude Code: the phone drops team credit
 
