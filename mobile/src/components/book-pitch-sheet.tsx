@@ -7,7 +7,7 @@
 // "Lock in a pitch first", the secured match post). This sheet only says how
 // to pay:
 //
-//   • from the team's account — captains and co-captains;
+//   • the team card saved in Team finance — captains and co-captains;
 //   • the saved card — charged off-session by the route; if the bank wants the
 //     payer present it falls back to PaymentSheet;
 //   • a card — the route mints a PaymentIntent tied to this pitch and hour,
@@ -18,18 +18,17 @@
 // booking" just asks again. A slot lost while the card sheet was open is
 // refunded by the route.
 //
-// A short team account is paid the web's way only in testing builds
-// (TOP_UP, src/store-review.ts); store builds point at the card instead.
+// Never team credit (user, 2 Dec). Every payment is made on the venue's own
+// Stripe account.
 
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useStripe } from '@stripe/stripe-react-native';
 
-import { supabase } from '@/lib/supabase';
 import { loadOwnCard } from '@/lib/own-card';
 import { authedPost } from '@/lib/authed-fetch';
-import { waitForCredit } from '@/lib/credit-sync';
+import { cardLabel, failed, loadDashboard } from '@/lib/team-finance';
 import { fmtFee } from '@/lib/joining-fee';
 import { feeOn, UNITER_FEE_ENABLED, UNITER_FEE_LABEL } from '@/lib/uniter-fee';
 import { bookingEndTime } from '@/lib/pitch-day';
@@ -37,8 +36,6 @@ import { stripeTestMode } from '@/lib/stripe-mode';
 import { fonts, radius } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { onStripeAccount, paymentIntentIdFrom } from '~/payments';
-import { TopUpSheet } from '~/components/top-up-sheet';
-import { TOP_UP } from '~/store-review';
 
 export type BookablePitch = { id: string; name: string; address: string | null; price_per_hour: number };
 export type BookingTeam = { id: string; name: string };
@@ -50,7 +47,6 @@ type RouteReply = {
   code?: string;
   error?: string;
   posted?: boolean;
-  newBalancePence?: number | null;
   clientSecret?: string;
   /** The venue's Stripe account the card payment is made on. */
   stripeAccountId?: string;
@@ -73,7 +69,7 @@ export function BookPitchSheet({
   pitch: BookablePitch;
   date: string;
   time: string;
-  /** The team the viewer runs, if any — unlocks paying from its account. */
+  /** The team the viewer runs, if any — unlocks paying with its team card. */
   team: BookingTeam | null;
   userId: string;
   /** "Lock in a pitch first": the booking becomes a secured match post. */
@@ -92,27 +88,27 @@ export function BookPitchSheet({
   const uniterFeePence = feeOn(pitchFeePence);
   const totalPence = pitchFeePence + uniterFeePence;
 
-  const [availablePence, setAvailablePence] = useState<number | null>(null);
+  // The team card saved in Team finance: undefined while loading, null if none.
+  const [teamCard, setTeamCard] = useState<string | null | undefined>(team ? undefined : null);
   const [savedCard, setSavedCard] = useState<SavedCard | null>(null);
-  const [method, setMethod] = useState<'account' | 'card'>(team ? 'account' : 'card');
+  const [method, setMethod] = useState<'team_card' | 'card'>(team ? 'team_card' : 'card');
   const [skipSavedCard, setSkipSavedCard] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<Result | null>(null);
-  const [topUpOpen, setTopUpOpen] = useState(false);
   // A card payment that has gone through but not yet been booked, and the
   // venue's Stripe account it was made on.
   const paidIntent = useRef<{ intentId: string; stripeAccountId: string } | null>(null);
   const [needsFinish, setNeedsFinish] = useState(false);
 
-  const loadBalance = async () => {
-    if (!team) return;
-    const { data } = await supabase.from('team_credits').select('balance_pence, reserved_pence').eq('team_id', team.id).maybeSingle();
-    setAvailablePence(data ? data.balance_pence - (data.reserved_pence ?? 0) : 0);
-  };
-
   useEffect(() => {
-    void loadBalance();
+    if (team) {
+      void loadDashboard(team.id).then((dash) => {
+        const label = !failed(dash) && dash.teamCard ? cardLabel(dash.teamCard) : null;
+        setTeamCard(label);
+        if (!label) setMethod('card');
+      });
+    }
     // Never in Stripe test mode: the saved card is a live one a test key can't
     // charge (lib/stripe-mode.ts).
     if (stripeTestMode()) return;
@@ -121,14 +117,6 @@ export function BookPitchSheet({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [team?.id, userId]);
-
-  // Default to the card when the account can't cover it — once, on load.
-  const defaulted = useRef(false);
-  useEffect(() => {
-    if (defaulted.current || availablePence === null) return;
-    defaulted.current = true;
-    if (availablePence < totalPence) setMethod('card');
-  }, [availablePence, totalPence]);
 
   const book = async (body: Record<string, unknown>): Promise<RouteReply> => {
     const res = await authedPost('/api/book/pitch', {
@@ -147,7 +135,6 @@ export function BookPitchSheet({
     if (d.ok) {
       paidIntent.current = null;
       setNeedsFinish(false);
-      if (typeof d.newBalancePence === 'number') setAvailablePence(d.newBalancePence);
       setDone({ posted: !!d.posted });
       return true;
     }
@@ -156,20 +143,19 @@ export function BookPitchSheet({
       setError(d.error ?? 'That hour has just been booked.');
       return false;
     }
-    if (d.code === 'SHORTFALL') {
-      void loadBalance();
-      setError("The team's account doesn't cover this booking.");
-      return false;
+    if (d.code === 'REQUIRES_ACTION') {
+      // The team card's bank wants an approval — pay by card, which can ask.
+      setMethod('card');
     }
     setError(d.error ?? "Couldn't complete the booking.");
     return false;
   };
 
-  const payFromAccount = async () => {
+  const payWithTeamCard = async () => {
     setBusy(true);
     setError(null);
     try {
-      settle(await book({ method: 'credit' }));
+      settle(await book({ method: 'team_card' }));
     } catch {
       setError("Couldn't reach Uniter. Nothing was charged.");
     } finally {
@@ -239,28 +225,15 @@ export function BookPitchSheet({
     }
   };
 
-  const afterTopUp = async (didPay: boolean) => {
-    setTopUpOpen(false);
-    if (!didPay || !team) return;
-    setBusy(true);
-    const { data: before } = await supabase.from('team_credits').select('balance_pence').eq('team_id', team.id).maybeSingle();
-    await waitForCredit(team.id, before?.balance_pence ?? 0);
-    await loadBalance();
-    setBusy(false);
-  };
-
   const close = () => {
     if (busy) return;
     if (done) onBooked(done);
     else onClose();
   };
 
-  const accountShort = availablePence !== null && availablePence < totalPence;
-  const shortPence = Math.max(0, totalPence - (availablePence ?? 0));
-
   return (
     <>
-      <Modal visible={!topUpOpen} transparent animationType="slide" onRequestClose={close}>
+      <Modal visible transparent animationType="slide" onRequestClose={close}>
         <Pressable style={styles.scrim} onPress={close}>
           <Pressable style={styles.sheet} onPress={() => {}}>
             <View style={styles.header}>
@@ -302,25 +275,24 @@ export function BookPitchSheet({
               </>
             ) : (
               <>
-                {team ? (
+                {team && (
                   <View style={{ gap: 8 }}>
                     <Text style={styles.label}>Pay with</Text>
                     <View style={{ flexDirection: 'row', gap: 8 }}>
-                      <Pressable onPress={() => setMethod('account')} style={[styles.method, method === 'account' && styles.methodOn]}>
-                        <Text style={styles.methodTitle}>Team account</Text>
-                        <Text style={styles.methodSub}>{availablePence === null ? '—' : `${fmtFee(Math.max(0, availablePence))} available`}</Text>
-                        {accountShort && <Text style={[styles.methodSub, { color: theme.danger }]}>{fmtFee(shortPence)} short</Text>}
+                      <Pressable
+                        onPress={() => teamCard && setMethod('team_card')}
+                        disabled={!teamCard}
+                        style={[styles.method, method === 'team_card' && styles.methodOn, !teamCard && { opacity: 0.5 }]}>
+                        <Text style={styles.methodTitle}>Team card</Text>
+                        <Text style={styles.methodSub}>
+                          {teamCard === undefined ? '…' : (teamCard ?? 'Add one in Team finance')}
+                        </Text>
                       </Pressable>
                       <Pressable onPress={() => setMethod('card')} style={[styles.method, method === 'card' && styles.methodOn]}>
-                        <Text style={styles.methodTitle}>Card</Text>
+                        <Text style={styles.methodTitle}>Your card</Text>
                         <Text style={styles.methodSub}>Pay by debit/credit card</Text>
                       </Pressable>
                     </View>
-                  </View>
-                ) : (
-                  <View style={styles.box}>
-                    <Text style={styles.methodTitle}>Paying by card</Text>
-                    <Text style={styles.methodSub}>Paying from a team&apos;s account is for its captain.</Text>
                   </View>
                 )}
 
@@ -330,25 +302,9 @@ export function BookPitchSheet({
 
                 {!!error && <Text style={styles.error}>{error}</Text>}
 
-                {method === 'account' && accountShort ? (
-                  <View style={{ gap: 8 }}>
-                    <View style={styles.warn}>
-                      <Text style={styles.warnText}>
-                        This booking is {fmtFee(totalPence)} and the team&apos;s account has {fmtFee(Math.max(0, availablePence ?? 0))}.
-                      </Text>
-                    </View>
-                    <Pressable onPress={() => setMethod('card')} style={TOP_UP ? styles.secondary : styles.primary}>
-                      <Text style={TOP_UP ? styles.secondaryText : styles.primaryText}>Pay by card instead</Text>
-                    </Pressable>
-                    {TOP_UP && (
-                      <Pressable onPress={() => setTopUpOpen(true)} disabled={busy} style={[styles.primary, busy && { opacity: 0.6 }]}>
-                        {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Top up {fmtFee(shortPence)}</Text>}
-                      </Pressable>
-                    )}
-                  </View>
-                ) : method === 'account' ? (
-                  <Pressable onPress={payFromAccount} disabled={busy || availablePence === null} style={[styles.primary, busy && { opacity: 0.6 }]}>
-                    {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Pay {fmtFee(totalPence)} from the team&apos;s account</Text>}
+                {method === 'team_card' && teamCard ? (
+                  <Pressable onPress={payWithTeamCard} disabled={busy} style={[styles.primary, busy && { opacity: 0.6 }]}>
+                    {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>Pay {fmtFee(totalPence)} with the team card</Text>}
                   </Pressable>
                 ) : (
                   <View style={{ gap: 8 }}>
@@ -376,16 +332,6 @@ export function BookPitchSheet({
           </Pressable>
         </Pressable>
       </Modal>
-      {TOP_UP && team && (
-        <TopUpSheet
-          visible={topUpOpen}
-          teamId={team.id}
-          userId={userId}
-          availablePence={availablePence ?? undefined}
-          suggestedPence={shortPence}
-          onClose={(didPay) => void afterTopUp(didPay)}
-        />
-      )}
     </>
   );
 }
