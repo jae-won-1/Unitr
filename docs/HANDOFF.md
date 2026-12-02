@@ -19,7 +19,25 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   The phone keeps one Members list with join requests on top; Scout and
   Watchlist have no phone screen (the Transfer Market is its own screen).
 
-## Latest — 2026-11-28, Claude Code: the phone drops team credit
+## Latest — 2026-12-02, Claude Code: venue payouts, preview mode, finance fixes
+
+- **Team finance**: the linked bank account is a row (bank ••last4) opening its
+  details (`/api/finance/account` action `details`); ticks in a request's sheet
+  show at once (`afterAction`); a greyed Pay button says why. Both apps.
+- **Venues**: Settings → Payouts is `components/VenuePayoutPanel.tsx`, same
+  shape. Card bookings are direct charges on the venue's account
+  (`/api/book/pitch`, web `BookPitchPanel`, phone `book-pitch-sheet`); credit
+  bookings still transfer. Accounts per mode in `venue_payout_accounts` —
+  **the user must run `supabase_venue_payout_accounts.sql`**.
+- **Preview mode**: `CLAUDE.md` → Preview mode, setup in `docs/PREVIEW_MODE.md`
+  (a second Vercel project, test webhooks, `UNITR_PREVIEW` / `PREVIEW_TESTERS`).
+  Phone switch on Profile; needs the preview env vars at `eas update`.
+- Not verified on a device: the user reported a test request missing from the
+  dashboard and errors when ticking; the phone may have been on an old update.
+  Ask for the exact error if it recurs.
+- Still destination charges: event entries to a venue's or team's event.
+
+## 2026-11-28, Claude Code: the phone drops team credit
 
 User: "we're not going to be using team credits anymore — implement the new
 payment system on the phone". Committed on `mobile` (not pushed, no build, no
