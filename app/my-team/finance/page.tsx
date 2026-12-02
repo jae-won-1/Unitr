@@ -6,9 +6,9 @@ import { useLeadership } from "@/lib/team-leadership";
 import { LINKED_FINANCE } from "@/lib/finance-mode";
 import { fmtDate } from "@/lib/settle-payments";
 import {
-  accountAction, applyFilter, DEFAULT_FILTER, failed, isComplete, isDefaultFilter, KIND_LABEL,
+  accountAction, applyFilter, bankLabel, DEFAULT_FILTER, failed, isComplete, isDefaultFilter, KIND_LABEL,
   loadDashboard, owes, pounds, setTrackedBalance, trackedBalanceNote,
-  type FinanceAccount, type FinanceDashboard, type FinanceFilter, type FinanceRequest,
+  type BankAccountDetails, type FinanceAccount, type FinanceDashboard, type FinanceFilter, type FinanceRequest,
 } from "@/lib/team-finance";
 import BottomSheet from "@/components/BottomSheet";
 import PaymentsFilterSheet from "@/components/finance/PaymentsFilterSheet";
@@ -118,6 +118,14 @@ function RequestPost({ request, isLeader, canPayByCard, onOpen, onPay }: {
 }
 
 // ── The team's bank account ───────────────────────────────────────────
+function BankIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0E7A3C" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
+      <path d="M3 10 12 4l9 6" /><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8" /><path d="M3 20h18" />
+    </svg>
+  );
+}
+
 function AccountPanel({ teamId, account, onChanged }: {
   teamId: string; account: FinanceAccount; onChanged: () => void | Promise<void>;
 }) {
@@ -126,6 +134,20 @@ function AccountPanel({ teamId, account, onChanged }: {
   // Linking happens in a sheet on this page (Stripe's embedded onboarding);
   // the hosted page is only the fallback if that form won't load.
   const [onboarding, setOnboarding] = useState(false);
+  // The linked bank, read from Stripe once the account is ready — it names
+  // the row, and fills the sheet that opens from it.
+  const [details, setDetails] = useState<BankAccountDetails | null>(null);
+  const [showDetails, setShowDetails] = useState(false);
+  useEffect(() => {
+    if (!account.ready) { setDetails(null); return; }
+    let live = true;
+    void accountAction(teamId, "details").then((res) => {
+      if (!live) return;
+      if (failed(res)) setError(res.error);
+      else setDetails(res.details ?? null);
+    });
+    return () => { live = false; };
+  }, [teamId, account.ready]);
 
   const finishOnboarding = async () => {
     setOnboarding(false);
@@ -167,42 +189,113 @@ function AccountPanel({ teamId, account, onChanged }: {
 
   if (account.ready) {
     return (
-      <div className="flex items-center gap-2.5 bg-success-bg border border-success-border rounded-card px-4 py-3">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0E7A3C" strokeWidth="2.5" strokeLinecap="round" className="flex-shrink-0"><polyline points="20 6 9 17 4 12"/></svg>
-        <p className="flex-1 min-w-0 text-xs text-text-primary leading-snug">
-          <span className="font-bold">Bank account linked.</span>{" "}
-          Card payments go to {account.linkedByMe ? "your" : `${account.linkedByName ?? "a leader"}'s`} linked account.
-        </p>
-        {account.linkedByMe && (
-          <button type="button" onClick={() => go("dashboard")} disabled={busy}
-            className="text-xs font-bold text-accent-ink flex-shrink-0 disabled:opacity-50">
-            Payouts
-          </button>
+      <div className="bg-surface border border-border shadow-card rounded-card p-4">
+        <p className="font-bold text-sm">Bank account</p>
+        <button type="button" onClick={() => { setError(null); setShowDetails(true); }}
+          className="w-full flex items-center gap-3 mt-2 bg-panel border border-border rounded-btn px-3.5 py-3 text-left">
+          <BankIcon />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold truncate">{details ? bankLabel(details) : "Bank account linked"}</p>
+            <p className="text-[11px] text-text-secondary flex items-center gap-1">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#0E7A3C" strokeWidth="3" strokeLinecap="round"><polyline points="20 6 9 17 4 12"/></svg>
+              Linked · your squad can pay by card
+            </p>
+          </div>
+          <span className="text-xs font-bold text-accent-ink">View</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-text-secondary flex-shrink-0"><path d="m9 18 6-6-6-6" /></svg>
+        </button>
+        {error && !showDetails && <p className="text-xs text-red-600 mt-2">{error}</p>}
+
+        {showDetails && (
+          <BottomSheet title="Team bank account" subtitle="Card payments from your squad are paid out here by Stripe. Uniter never holds the money."
+            onClose={() => { if (!busy) setShowDetails(false); }}>
+            <div className="space-y-3">
+              <div className="flex items-center gap-3 bg-panel border border-border rounded-btn px-3.5 py-3">
+                <BankIcon />
+                <p className="text-sm font-semibold">{details ? bankLabel(details) : "Loading…"}</p>
+              </div>
+              <dl className="text-xs divide-y divide-border border border-border rounded-btn">
+                {details?.sortCode && (
+                  <div className="flex justify-between px-3.5 py-2.5"><dt className="text-text-secondary">Sort code</dt><dd className="font-semibold">{details.sortCode}</dd></div>
+                )}
+                {details?.last4 && (
+                  <div className="flex justify-between px-3.5 py-2.5"><dt className="text-text-secondary">Account number</dt><dd className="font-semibold">••••{details.last4}</dd></div>
+                )}
+                <div className="flex justify-between px-3.5 py-2.5"><dt className="text-text-secondary">Card payments</dt><dd className="font-semibold">{details ? (details.cardPayments ? "On" : "Off") : "…"}</dd></div>
+                <div className="flex justify-between px-3.5 py-2.5"><dt className="text-text-secondary">Payouts</dt><dd className="font-semibold text-right">{details ? (details.payouts ? details.payoutSchedule ?? "On" : "Paused by Stripe") : "…"}</dd></div>
+                <div className="flex justify-between px-3.5 py-2.5"><dt className="text-text-secondary">Linked by</dt><dd className="font-semibold">{account.linkedByMe ? "You" : account.linkedByName ?? "A leader"}</dd></div>
+              </dl>
+              {details?.needsAttention && (
+                <p className="text-[11px] text-yellow-700 bg-yellow-500/10 border border-yellow-500/30 rounded-btn px-3 py-2 leading-snug">
+                  Stripe needs something more from {account.linkedByMe ? "you" : account.linkedByName ?? "the account holder"} — check the Stripe dashboard.
+                </p>
+              )}
+              {error && <p className="text-xs text-red-600 text-center">{error}</p>}
+              {account.linkedByMe ? (
+                <>
+                  <button type="button" onClick={() => go("dashboard")} disabled={busy}
+                    className="w-full py-3 rounded-btn bg-accent text-white font-bold text-sm disabled:opacity-50">
+                    Open Stripe dashboard
+                  </button>
+                  <p className="text-[11px] text-text-secondary text-center leading-snug">
+                    Change the bank account, see payouts or refund a payment there, signed in with your Stripe login.
+                  </p>
+                </>
+              ) : (
+                <p className="text-[11px] text-text-secondary text-center leading-snug">
+                  Only {account.linkedByName ?? "the leader who linked it"} can change it, in their Stripe dashboard.
+                </p>
+              )}
+            </div>
+          </BottomSheet>
         )}
-        {error && <p className="text-xs text-red-600">{error}</p>}
       </div>
     );
   }
 
+  // Answered everything Stripe asked; Stripe hasn't switched card payments on yet.
+  const checking = account.linked && account.submitted;
+
   return (
     <div className="bg-surface border border-border shadow-card rounded-card p-4">
-      <p className="font-bold text-sm">{account.linked ? "Finish linking the bank account" : "Link the team's bank account"}</p>
+      <p className="font-bold text-sm">
+        {checking ? "Stripe is checking the bank account" : account.linked ? "Finish linking the bank account" : "Link the team's bank account"}
+      </p>
       <p className="text-xs text-text-secondary mt-1 leading-snug">
-        {account.linked && !account.linkedByMe
+        {checking
+          ? "The details are in. Card payments switch on once Stripe has checked them — usually within minutes, sometimes a day or two. Until then players pay you directly and you tick them off."
+          : account.linked && !account.linkedByMe
           ? `${account.linkedByName ?? "Another leader"} started linking the team's bank account and needs to finish it with Stripe. Until then players pay you directly and you tick them off.`
           : "Players can then pay requests by card, Apple Pay or Google Pay, and the money goes straight to this account — Uniter never holds it. Use a club account, or one you keep just for the team. Until it's linked, players pay you directly and you tick them off."}
       </p>
-      {(!account.linked || account.linkedByMe) && (
-        <button type="button" onClick={() => { setError(null); setOnboarding(true); }} disabled={busy}
-          className="w-full mt-3 py-2.5 rounded-btn bg-accent text-white font-bold text-sm disabled:opacity-50">
-          {busy ? "Checking…" : account.linked ? "Finish setting up" : "Link bank account"}
-        </button>
-      )}
-      {account.linked && (
-        <button type="button" onClick={() => go("refresh")} disabled={busy}
-          className="w-full mt-2 py-2 text-xs font-semibold text-text-secondary disabled:opacity-50">
-          Check again
-        </button>
+      {checking ? (
+        <>
+          <button type="button" onClick={() => go("refresh")} disabled={busy}
+            className="w-full mt-3 py-2.5 rounded-btn bg-accent text-white font-bold text-sm disabled:opacity-50">
+            {busy ? "Checking…" : "Check again"}
+          </button>
+          {account.linkedByMe && (
+            <button type="button" onClick={() => { setError(null); setOnboarding(true); }} disabled={busy}
+              className="w-full mt-2 py-2 text-xs font-semibold text-text-secondary disabled:opacity-50">
+              Stripe asking for more? Open setup again
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          {(!account.linked || account.linkedByMe) && (
+            <button type="button" onClick={() => { setError(null); setOnboarding(true); }} disabled={busy}
+              className="w-full mt-3 py-2.5 rounded-btn bg-accent text-white font-bold text-sm disabled:opacity-50">
+              {busy ? "Checking…" : account.linked ? "Finish setting up" : "Link bank account"}
+            </button>
+          )}
+          {account.linked && (
+            <button type="button" onClick={() => go("refresh")} disabled={busy}
+              className="w-full mt-2 py-2 text-xs font-semibold text-text-secondary disabled:opacity-50">
+              Check again
+            </button>
+          )}
+        </>
       )}
       {error && <p className="text-xs text-red-600 mt-2">{error}</p>}
       {sheet}

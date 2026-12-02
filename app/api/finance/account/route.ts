@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import type Stripe from "stripe";
 import { stripe } from "@/lib/stripe";
 import { canTakeCards, createConnectAccount, STRIPE_DASHBOARD_URL } from "@/lib/connect-account";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCaller, isTeamLeader, forbidden, unauthorized } from "@/lib/api-auth";
 import { financeOff, loadFinanceAccount, loadNames, STRIPE_LIVEMODE, UUID } from "@/lib/team-finance-server";
-import type { AccountAction, FinanceAccount } from "@/lib/team-finance";
+import type { AccountAction, BankAccountDetails, FinanceAccount } from "@/lib/team-finance";
 
 export const dynamic = "force-dynamic";
 
@@ -17,14 +18,53 @@ export const dynamic = "force-dynamic";
 //   link       the same on Stripe's hosted page — the fallback
 //   refresh    ask Stripe whether the account can take payments yet
 //   dashboard  a link to Stripe's own payouts page
+//   details    the bank, sort code and payout schedule, read from Stripe —
+//              any leader may see them; only the holder can change them
 //
 // The account belongs to the PERSON who linked it: Stripe holds their identity
 // and bank details. So only they can continue onboarding or open the payouts
 // page — another leader is told whose it is. Ideally it is a club account, or
 // a personal one kept only for the team.
 
-const ACTIONS: AccountAction[] = ["link", "session", "refresh", "dashboard"];
+const ACTIONS: AccountAction[] = ["link", "session", "refresh", "dashboard", "details"];
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
+
+const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+
+function payoutSchedule(s: Stripe.Account.Settings.Payouts.Schedule | undefined): string | null {
+  if (!s) return null;
+  const after = typeof s.delay_days === "number" && s.delay_days > 0
+    ? `, ${s.delay_days} day${s.delay_days === 1 ? "" : "s"} after each payment` : "";
+  switch (s.interval) {
+    case "daily": return `Daily${after}`;
+    case "weekly": return `Weekly${s.weekly_anchor && DAYS.includes(s.weekly_anchor) ? ` on ${cap(s.weekly_anchor)}s` : ""}${after}`;
+    case "monthly": return `Monthly${s.monthly_anchor ? ` on day ${s.monthly_anchor}` : ""}${after}`;
+    case "manual": return "When the account holder asks, in Stripe";
+    default: return null;
+  }
+}
+
+// The bank Stripe pays the team's money into: the account's default for
+// pounds, else the first bank account on it. Stripe only gives out the last 4
+// digits of the number, and the sort code.
+function bankDetails(account: Stripe.Account): BankAccountDetails {
+  const banks = (account.external_accounts?.data ?? [])
+    .filter((e): e is Stripe.BankAccount => e.object === "bank_account");
+  const bank = banks.find((b) => b.default_for_currency && b.currency === "gbp") ?? banks[0] ?? null;
+  const routing = bank?.routing_number?.replace(/\D/g, "") ?? "";
+  return {
+    bankName: bank?.bank_name ?? null,
+    last4: bank?.last4 ?? null,
+    sortCode: routing.length === 6 ? routing.replace(/(\d{2})(\d{2})(\d{2})/, "$1-$2-$3") : null,
+    cardPayments: canTakeCards(account),
+    payouts: account.payouts_enabled ?? false,
+    payoutSchedule: payoutSchedule(account.settings?.payouts?.schedule),
+    needsAttention: Boolean(account.requirements?.disabled_reason)
+      || (account.requirements?.currently_due?.length ?? 0) > 0
+      || (account.requirements?.past_due?.length ?? 0) > 0,
+  };
+}
 
 export async function POST(req: NextRequest) {
   const off = financeOff();
@@ -44,15 +84,23 @@ export async function POST(req: NextRequest) {
     const existing = await loadFinanceAccount(teamId);
     const ownerName = async (id: string) => (await loadNames([id])).get(id) ?? "another leader";
 
-    const describe = async (row: { linked_by: string; transfers_active: boolean } | null): Promise<FinanceAccount> => ({
+    const describe = async (
+      row: { linked_by: string; transfers_active: boolean; details_submitted: boolean } | null,
+    ): Promise<FinanceAccount> => ({
       linked: Boolean(row),
+      submitted: Boolean(row?.details_submitted),
       ready: Boolean(row?.transfers_active),
       linkedByMe: row?.linked_by === caller.id,
       linkedByName: row ? await ownerName(row.linked_by) : null,
     });
 
-    if (action === "refresh") {
-      if (!existing) return NextResponse.json({ account: await describe(null) });
+    // Both ask Stripe where the account stands and save it; details also says
+    // which bank the money goes to.
+    if (action === "refresh" || action === "details") {
+      if (!existing) {
+        if (action === "details") return bad("The team hasn't linked a bank account yet.", 404);
+        return NextResponse.json({ account: await describe(null) });
+      }
       const account = await stripe.accounts.retrieve(existing.stripe_account_id);
       const flags = {
         details_submitted: account.details_submitted ?? false,
@@ -64,7 +112,9 @@ export async function POST(req: NextRequest) {
       };
       await adminSupabase.from("team_finance_accounts").update(flags)
         .eq("team_id", teamId).eq("livemode", STRIPE_LIVEMODE);
-      return NextResponse.json({ account: await describe({ ...existing, ...flags }) });
+      const described = await describe({ ...existing, ...flags });
+      if (action === "refresh") return NextResponse.json({ account: described });
+      return NextResponse.json({ account: described, details: bankDetails(account) });
     }
 
     if (existing && existing.linked_by !== caller.id) {

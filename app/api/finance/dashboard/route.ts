@@ -174,6 +174,7 @@ export async function GET(req: NextRequest) {
     isLeader,
     account: {
       linked: Boolean(account),
+      submitted: Boolean(account?.details_submitted),
       ready: Boolean(account?.transfers_active),
       linkedByMe: account?.linked_by === callerId,
       linkedByName,
