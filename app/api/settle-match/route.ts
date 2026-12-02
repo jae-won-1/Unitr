@@ -193,7 +193,9 @@ export async function POST(req: NextRequest) {
           // charge succeed. Keyed on the PaymentIntent id, so a retried
           // request credits only once.
           let creditedBalancePence: number | null = null;
-          if (it.teamId) {
+          // Test money never becomes team credit (preview mode shares the
+          // live database, and credit is spent for real).
+          if (it.teamId && pi.livemode) {
             const { data, error } = await adminSupabase.rpc("credit_from_payment", {
               p_team_id: it.teamId,
               p_amount_pence: sharePence,

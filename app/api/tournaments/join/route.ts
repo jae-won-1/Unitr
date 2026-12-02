@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCallerId, isTeamLeader, forbidden, unauthorized } from "@/lib/api-auth";
+import { refuseCreditInTestMode } from "@/lib/preview-mode";
 import { payVenue } from "@/lib/venue-payout";
 import { feeOn } from "@/lib/uniter-fee";
 import { teamCategoryRefusal } from "@/lib/gender-entry";
@@ -190,6 +191,10 @@ export async function POST(req: NextRequest) {
 
     // Linked finance: no credit to debit — the buy-in is paid by card.
     if (LINKED_FINANCE) return await enterByCard(userId, body);
+
+    // On credit from here — which a test-key server must not spend.
+    const preview = refuseCreditInTestMode();
+    if (preview) return preview;
 
     // A card-entry call (a quote, or finishing a card payment) reaching a
     // server still on credit. The phone runs linked finance only, so its first

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCallerId, isAdmin, forbidden, unauthorized } from "@/lib/api-auth";
+import { refuseCreditInTestMode } from "@/lib/preview-mode";
 import {
   allocateEqually, loadContributors, loadRefundableIntents,
   type Contributor,
@@ -103,6 +104,9 @@ export async function POST(req: NextRequest) {
   try {
     const callerId = await getCallerId(req);
     if (!callerId) return unauthorized();
+    // Cashing out real credit through test keys would debit it and refund nothing.
+    const preview = refuseCreditInTestMode();
+    if (preview) return preview;
 
     const { teamId, amountPence, requestId } = await req.json();
     if (!teamId) return NextResponse.json({ error: "Missing teamId" }, { status: 400 });

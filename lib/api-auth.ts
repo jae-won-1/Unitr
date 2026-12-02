@@ -11,6 +11,11 @@ import { adminSupabase } from "@/lib/supabase-admin";
 //
 // Returns the user's id, or null when there is no valid session.
 export async function getCallerId(req: NextRequest): Promise<string | null> {
+  return (await getCaller(req))?.id ?? null;
+}
+
+// The signed-in user behind a request's token, whoever they are.
+export async function verifiedUser(req: NextRequest): Promise<{ id: string; email: string | null } | null> {
   const header = req.headers.get("authorization");
   const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
   if (!token) return null;
@@ -23,28 +28,36 @@ export async function getCallerId(req: NextRequest): Promise<string | null> {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
-
   const { data, error } = await client.auth.getUser(token);
   if (error || !data.user) return null;
-  return data.user.id;
+  return { id: data.user.id, email: data.user.email ?? null };
+}
+
+// PREVIEW MODE (lib/preview-mode.ts): the preview server runs Stripe's test
+// keys against the live database, so a test card there marks real payment
+// requests paid. It answers only the testers named in PREVIEW_TESTERS (emails,
+// comma-separated); to everyone else it is as if they were signed out. Set
+// UNITR_PREVIEW=1 on that deployment only.
+export const PREVIEW_SERVER = process.env.UNITR_PREVIEW === "1";
+export function isPreviewTester(email: string | null): boolean {
+  if (!email) return false;
+  const testers = (process.env.PREVIEW_TESTERS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  return testers.includes(email.toLowerCase());
 }
 
 // Same check, but keeping the email too — the Stripe routes need it to create
 // a customer, and an email from the request body is no more trustworthy than a
 // user id from one.
 export async function getCaller(req: NextRequest): Promise<{ id: string; email: string | null } | null> {
-  const header = req.headers.get("authorization");
-  const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
-  if (!token) return null;
-
-  const client = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    { auth: { persistSession: false, autoRefreshToken: false } },
-  );
-  const { data, error } = await client.auth.getUser(token);
-  if (error || !data.user) return null;
-  return { id: data.user.id, email: data.user.email ?? null };
+  const user = await verifiedUser(req);
+  if (!user) return null;
+  if (PREVIEW_SERVER) {
+    // Fail closed: a "preview" server holding a LIVE key would move real
+    // money for whoever it let in.
+    if (!(process.env.STRIPE_SECRET_KEY ?? "").startsWith("sk_test_")) return null;
+    if (!isPreviewTester(user.email)) return null;
+  }
+  return user;
 }
 
 // ── Entitlement checks ──────────────────────────────────────────────────

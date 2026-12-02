@@ -117,6 +117,14 @@ export async function POST(req: NextRequest) {
           break;
         }
 
+        // Test money never becomes team credit: preview mode and local
+        // development share the live database, and credit is spent for real
+        // — a venue transfer, a refund to a card (CLAUDE.md, Preview mode).
+        if (!pi.livemode) {
+          console.log(`stripe-webhook: ${pi.id} is a test payment — no credit granted`);
+          break;
+        }
+
         // amount_received is what actually landed; amount is what we asked for.
         const amountPence = pi.amount_received || pi.amount;
         const { data, error } = await adminSupabase.rpc("credit_from_payment", {

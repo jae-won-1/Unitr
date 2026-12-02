@@ -69,6 +69,11 @@ export async function POST(req: NextRequest) {
         { status: 409 },
       );
     }
+    // Test money never becomes team credit: preview mode and local development
+    // share the live database, and credit is spent for real (CLAUDE.md).
+    if (!pi.livemode) {
+      return NextResponse.json({ error: "Test payments don't add team credit." }, { status: 409 });
+    }
 
     // 3) The payment is the caller's, and it is big enough to cover what the
     //    row says was charged. total_pence is the pitch share plus the Uniter

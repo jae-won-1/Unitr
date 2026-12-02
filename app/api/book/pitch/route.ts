@@ -4,6 +4,7 @@ import { stripe } from "@/lib/stripe";
 import { getCaller, isTeamLeader, forbidden, unauthorized } from "@/lib/api-auth";
 import { paymentRateLimit } from "@/lib/rate-limit";
 import { venueAccountForPitch } from "@/lib/venue-account";
+import { refuseCreditInTestMode } from "@/lib/preview-mode";
 import { feeOn } from "@/lib/uniter-fee";
 import { isKickoffPast } from "@/lib/match-dates";
 import { pitchFormatFor } from "@/lib/formations";
@@ -88,6 +89,10 @@ export async function POST(req: NextRequest) {
 
     if (!["credit", "saved_card", "intent", "card"].includes(method)) {
       return NextResponse.json({ error: "Unknown payment method" }, { status: 400 });
+    }
+    if (method === "credit") {
+      const preview = refuseCreditInTestMode();
+      if (preview) return preview;
     }
     // The card-touching methods only. "card" finishes a payment already made,
     // so refusing it would keep the money and drop the booking.

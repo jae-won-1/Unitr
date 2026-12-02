@@ -22,7 +22,7 @@
 // server takes the player from the session, never from here.
 
 import { authedPost } from "@/lib/authed-fetch";
-import { STRIPE_TEST_MODE } from "@/lib/stripe-mode";
+import { stripeTestMode } from "@/lib/stripe-mode";
 
 export type SavedCard = { brand: string | null; last4: string | null };
 
@@ -54,7 +54,7 @@ export function paymentMethodIdOf(pm: unknown): string | null {
 // Resolves regardless of outcome; callers continue on either way.
 export async function saveCardFromIntent(_userId: string, paymentIntentId: string): Promise<boolean> {
   // Never in test mode — see persistSavedCard above and lib/stripe-mode.ts.
-  if (STRIPE_TEST_MODE) return false;
+  if (stripeTestMode()) return false;
   try {
     const res = await authedPost("/api/payment-intent-method", { paymentIntentId });
     const data = await res.json();
