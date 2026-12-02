@@ -1,16 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { authedPost } from "@/lib/authed-fetch";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/lib/supabase";
-import TopUpModal from "@/components/TopUpModal";
 import { loadLedTeam } from "@/lib/team-leadership";
-import { UNITER_FEE_RATE } from "@/lib/uniter-fee";
+import { stripeForAccount } from "@/lib/stripe-client";
+import { resumeIntent } from "@/lib/confirm-payment";
+import { cardLabel } from "@/lib/team-finance";
+import {
+  finishFriendly, payFriendly, quoteFriendly, type FriendlyAnswer, type FriendlyTarget, type FriendlyTotals,
+} from "@/lib/friendly";
 
 // The challenger's side of a match post: pick one of the poster's pitch
-// options, confirm, and both teams are debited their half of the fee (or, for
-// a post whose pitch is already paid for, join outright).
+// options, see your half on the team card, pay, and the match is confirmed —
+// each team pays its half of the pitch with its own TEAM CARD, straight to the
+// venue (or, for a post whose pitch is already paid for, to the posting team).
+// No team credit (user, 2 Dec). The rules are lib/friendly-server.ts.
 //
 // Lives here rather than in the Play page so the captain's home feed can open
 // the same flow without a second implementation.
@@ -40,11 +45,11 @@ export default function ChallengePanel({
   const [pitchAvail, setPitchAvail] = useState<Record<string, boolean>>({});
   const [checkingAvail, setCheckingAvail] = useState(true);
   const [slotTakenError, setSlotTakenError] = useState<string | null>(null);
-  // Set when the challenger's own credit is what's blocking the join, so the
-  // shortfall can be topped up here instead of abandoning the challenge. Only
-  // ever the viewer's own team — a poster's shortfall isn't theirs to fix.
-  const [shortfall, setShortfall] = useState<{ teamId: string; shortfallPence: number; balancePence: number } | null>(null);
-  const [topUpOpen, setTopUpOpen] = useState(false);
+  // The challenger's half on the team card, shown before anything is charged.
+  const [quote, setQuote] = useState<{ target: FriendlyTarget; totals: FriendlyTotals; card: { brand: string | null; last4: string | null } } | null>(null);
+  const [needsCard, setNeedsCard] = useState(false);
+  const [paidPence, setPaidPence] = useState<number | null>(null);
+  const [processing, setProcessing] = useState(false);
 
   // Check which pitch options are still available for this date/time
   useEffect(() => {
@@ -80,59 +85,77 @@ export default function ChallengePanel({
   const allPitchesTaken = !checkingAvail && post.pitchOptions.length > 0 &&
     post.pitchOptions.every((p) => pitchAvail[p.id] === false);
 
-  // The accept runs server-side (/api/challenges/accept): claiming the post,
-  // the challenge, match, booking and squad rows, and both teams' halves of
-  // the pitch fee. It used to run here, calling the ledger functions straight
-  // from the browser — see that route for why it can't. What stays here is the
-  // venue payout, which is its own authed, capped route.
+  // Every answer the accept route can end on but "quote".
+  const handleAnswer = (answer: FriendlyAnswer) => {
+    if (answer.kind === "matched" || answer.kind === "processing") {
+      if (answer.kind === "matched") setMatchId(answer.matchId);
+      setProcessing(answer.kind === "processing");
+      setPaidPence(quote?.totals.totalPence ?? null);
+      setQuote(null);
+      setConfirmed(true);
+      onMatched(post.id);
+      return;
+    }
+    if (answer.kind === "needs_card") {
+      setQuote(null);
+      setNeedsCard(true);
+      setSlotTakenError(answer.error);
+      return;
+    }
+    if (answer.kind === "refused") {
+      setQuote(null);
+      if (answer.code === "TAKEN") { setAlreadyTaken(true); return; }
+      if (answer.code === "SLOT_TAKEN" && selectedPitch) {
+        setPitchAvail((prev) => ({ ...prev, [selectedPitch]: false }));
+        setSelectedPitch(null);
+      }
+      setSlotTakenError(answer.error);
+    }
+  };
+
+  // Step 1: this team's half on the team card. Nothing is charged.
   const handleConfirm = async () => {
     if (!selectedPitch || !user) return;
     setSaving(true);
     setSlotTakenError(null);
-    setShortfall(null);
+    setNeedsCard(false);
 
     // Captain or co-captain — either can accept a game for the team.
     const team = await loadLedTeam<{ id: string; name: string; captain_id: string }>(
       user.id, "id, name, captain_id",
     );
-    if (!team) { setSaving(false); return; }
+    if (!team) { setSaving(false); setSlotTakenError("Only a team's captain or co-captain can accept a match."); return; }
 
-    let data: {
-      code?: string; error?: string; shortfallPence?: number; halfPence?: number; balancePence?: number;
-      matchId?: string; pitchBookingId?: string | null; feePence?: number; pitchId?: string | null;
-    } = {};
-    try {
-      const res = await authedPost("/api/challenges/accept", { postId: post.id, pitchOptionId: selectedPitch, teamId: team.id });
-      data = await res.json();
-    } catch {
-      setSaving(false);
-      setSlotTakenError("Couldn't reach Uniter. Nothing was charged — try again.");
-      return;
-    }
+    const target: FriendlyTarget = { postId: post.id, pitchOptionId: selectedPitch, teamId: team.id };
+    const answer = await quoteFriendly(target);
     setSaving(false);
+    if (answer.kind === "quote") setQuote({ target, totals: answer.totals, card: answer.card });
+    else handleAnswer(answer);
+  };
 
-    if (!data.matchId) {
-      if (data.code === "TAKEN") { setAlreadyTaken(true); return; }
-      if (data.code === "SLOT_TAKEN") {
-        setPitchAvail((prev) => ({ ...prev, [selectedPitch]: false }));
-        setSelectedPitch(null);
+  // Step 2: charge the team card. If the bank wants an approval it is given
+  // here — on the account the money goes to — and a last call records the match.
+  const pay = async () => {
+    if (!quote) return;
+    setSaving(true);
+    setSlotTakenError(null);
+    try {
+      const answer = await payFriendly(quote.target);
+      if (answer.kind !== "needs_action") { handleAnswer(answer); return; }
+      const stripe = await stripeForAccount(answer.stripeAccountId);
+      if (!stripe) { setSlotTakenError("Couldn't load the payment form. Try again."); return; }
+      const result = await resumeIntent(stripe, answer.clientSecret);
+      const status = result.paymentIntent?.status;
+      if (status === "succeeded" || status === "processing") {
+        handleAnswer(await finishFriendly(quote.target, answer.paymentIntentId, answer.stripeAccountId));
+      } else if (result.timedOut) {
+        setSlotTakenError("Still waiting for your bank. If you approved it, the match will be confirmed shortly — don't pay again.");
+      } else {
+        setSlotTakenError(result.error?.message ?? "Your bank didn't approve the payment. Nothing was charged.");
       }
-      if (data.code === "SHORTFALL" && data.shortfallPence != null && data.halfPence != null) {
-        setShortfall({ teamId: team.id, shortfallPence: data.shortfallPence, balancePence: data.balancePence ?? 0 });
-        setSlotTakenError(
-          `Your team needs to top up — £${(data.halfPence / 100).toFixed(2)} of available credit covers your half of this ${post.payment_mode === "secured" ? "secured " : ""}pitch, £${(data.shortfallPence / 100).toFixed(2)} short.`
-        );
-        return;
-      }
-      setSlotTakenError(data.error ?? "Couldn't accept this match. Nothing was charged.");
-      return;
+    } finally {
+      setSaving(false);
     }
-
-    setMatchId(data.matchId);
-
-    // The venue is paid by the route itself (Stripe Connect, test mode).
-    setConfirmed(true);
-    onMatched(post.id);
   };
 
   const confirmedPitch = post.pitchOptions.find((p) => p.id === selectedPitch);
@@ -184,12 +207,10 @@ export default function ChallengePanel({
           </p>
           <div className="bg-surface border border-border rounded-btn p-3 mb-5 text-left">
             <p className="text-xs text-text-secondary">
-              Payment of{" "}
-              <span className="font-semibold text-text-primary">
-                £{((confirmedPitch?.price ?? 80) / 22).toFixed(2)}/player
-              </span>{" "}
-              will be taken automatically in{" "}
-              <span className="font-semibold text-accent-ink">3 hours</span>. Non-refundable after payment.
+              {processing
+                ? <>Your payment is going through; the match is confirmed the moment it lands.</>
+                : <>{paidPence ? `£${(paidPence / 100).toFixed(2)}` : "Your half"} was paid with the team card.
+                    Ask your squad for their shares in Team finance → Settle match fees.</>}
             </p>
           </div>
           {matchId && (
@@ -227,32 +248,16 @@ export default function ChallengePanel({
             Choose from the posting team&apos;s preferred pitches for {post.date}.
           </p>
 
-          {slotTakenError && (shortfall ? (
+          {slotTakenError && (needsCard ? (
             <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-xl px-3 py-2.5 mb-3 flex items-center gap-3">
-              <p className="text-[11px] text-yellow-600 flex-1">{slotTakenError}</p>
-              <button onClick={() => setTopUpOpen(true)}
-                className="shrink-0 px-3 py-2 rounded-btn bg-accent text-white font-bold text-xs">Top up now</button>
+              <p className="text-[11px] text-yellow-700 flex-1">{slotTakenError}</p>
+              <a href="/my-team/finance" className="shrink-0 px-3 py-2 rounded-btn bg-accent text-white font-bold text-xs">Team finance</a>
             </div>
           ) : (
             <div className="bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2.5 mb-3">
               <p className="text-xs text-red-600">{slotTakenError}</p>
             </div>
           ))}
-
-          {/* Top up mid-challenge — this panel stays mounted behind it so the
-              captain lands back on the pitch list with the new balance. */}
-          {topUpOpen && shortfall && user && (
-            <div onClick={(e) => e.stopPropagation()}>
-              <TopUpModal
-                teamId={shortfall.teamId}
-                userId={user.id}
-                currentPence={shortfall.balancePence}
-                suggestedPence={shortfall.shortfallPence}
-                onClose={() => setTopUpOpen(false)}
-                onSuccess={() => { setTopUpOpen(false); setShortfall(null); setSlotTakenError(null); }}
-              />
-            </div>
-          )}
 
           {checkingAvail ? (
             <div className="flex items-center justify-center gap-2 py-6 mb-4 bg-surface border border-border rounded-btn">
@@ -266,7 +271,7 @@ export default function ChallengePanel({
                 return (
                   <button key={pitch.id}
                     disabled={isBooked}
-                    onClick={() => { if (!isBooked) { setSelectedPitch(pitch.id); setSlotTakenError(null); } }}
+                    onClick={() => { if (!isBooked) { setSelectedPitch(pitch.id); setSlotTakenError(null); setQuote(null); } }}
                     className={`w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-all ${
                       isBooked ? "bg-surface-2 border-border opacity-50 cursor-not-allowed" :
                       selectedPitch === pitch.id ? "bg-accent/10 border-accent/60" : "bg-surface-2 border-border"
@@ -292,35 +297,43 @@ export default function ChallengePanel({
             </div>
           )}
 
-          {selectedPitch && (
+          {selectedPitch && (quote ? (
+            <div className="bg-surface border border-border rounded-btn p-3 text-xs text-text-secondary space-y-1.5">
+              <p className="font-semibold text-text-primary">Payment</p>
+              <div className="flex justify-between"><span>Your half of the pitch</span><span className="font-semibold text-text-primary">£{(quote.totals.halfPence / 100).toFixed(2)}</span></div>
+              {quote.totals.serviceFeePence > 0 && (
+                <div className="flex justify-between"><span>Service fee</span><span className="font-semibold text-text-primary">£{(quote.totals.serviceFeePence / 100).toFixed(2)}</span></div>
+              )}
+              <div className="flex justify-between pt-1.5 border-t border-border"><span className="font-bold text-text-primary">Total</span><span className="font-bold text-text-primary">£{(quote.totals.totalPence / 100).toFixed(2)}</span></div>
+              <p className="pt-1">
+                Charged to the team card, {cardLabel(quote.card)}
+                {quote.totals.secured
+                  ? <>, and paid to {post.team} — they have already booked and paid for the pitch.</>
+                  : <>, and paid to the venue. {post.team} pay the other half with their team card.</>}
+              </p>
+            </div>
+          ) : (
             <div className="bg-surface border border-border rounded-btn p-3 text-xs text-text-secondary">
               <p className="font-semibold text-text-primary mb-1">Payment</p>
-              {post.pitchSecured ? (
-                <p>
-                  This pitch is already booked & paid by {post.team}. On joining, your team credit is charged{" "}
-                  <span className="text-accent-ink font-semibold">
-                    £{(Math.floor((post.pitchOptions.find((p) => p.id === selectedPitch)?.price ?? 80) * 100 / 2) / 100).toFixed(2)}
-                  </span>{" "}
-                  — your half of the fee — to reimburse them. Players top up their share post-match.
-                </p>
-              ) : (
-                <p>
-                  £{(((post.pitchOptions.find((p) => p.id === selectedPitch)?.price ?? 80) / 2) * (1 + UNITER_FEE_RATE)).toFixed(2)} charged from the team credit when you send challenge.
-                </p>
-              )}
+              <p>
+                {post.pitchSecured
+                  ? <>{post.team} have already booked and paid for this pitch. Your team pays them back its half with your team card.</>
+                  : <>Each team pays its half of the pitch with its team card, straight to the venue.</>}
+                {" "}The next step shows your total before anything is charged.
+              </p>
             </div>
-          )}
+          ))}
         </div>
 
         <div className="px-5 pb-6 pt-3 flex-shrink-0 border-t border-border bg-surface">
           <button
             disabled={!selectedPitch || saving || checkingAvail}
-            onClick={handleConfirm}
+            onClick={quote ? pay : handleConfirm}
             className="w-full py-3 rounded-btn bg-accent text-white font-bold text-sm disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
             {saving ? (
               <><svg className="animate-spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>Confirming…</>
-            ) : "Send Challenge"}
+            ) : quote ? `Pay £${(quote.totals.totalPence / 100).toFixed(2)} & confirm` : "Continue"}
           </button>
         </div>
       </div>

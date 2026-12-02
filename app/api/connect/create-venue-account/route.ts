@@ -3,7 +3,7 @@ import { stripe } from "@/lib/stripe";
 import { createConnectAccount } from "@/lib/connect-account";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCaller, ownsPitch, forbidden, unauthorized } from "@/lib/api-auth";
-import { loadVenueAccount, saveVenueAccount } from "@/lib/venue-account";
+import { forgetVenueAccount, isStaleAccountError, loadVenueAccount, saveVenueAccount } from "@/lib/venue-account";
 
 export const dynamic = "force-dynamic";
 
@@ -43,8 +43,10 @@ export async function POST(req: NextRequest) {
         const acct = await stripe.accounts.retrieve(existing.stripeAccountId);
         const meta = acct.metadata ?? {};
         if (meta.venueOwnerId === ownerId || meta.pitchId === pitch.id) accountId = existing.stripeAccountId;
-      } catch {
-        // Gone on Stripe's side, or from the other mode — make a new one.
+      } catch (err) {
+        // Gone on Stripe's side, or from the other mode — forget it and make
+        // a new one.
+        if (isStaleAccountError(err)) await forgetVenueAccount(ownerId, existing.stripeAccountId, err);
       }
     }
 

@@ -149,6 +149,9 @@ export type FinanceDashboard = {
    * of an invitation discount or the fee.
    */
   entrySpend?: Record<string, number>;
+  /** Leaders only: the same per friendly, keyed by matches.id — the team
+   *  card's half of the pitch (net of anything paid back to the team). */
+  matchSpend?: Record<string, number>;
   /** Leaders only: the saved team card, or null when there isn't one. */
   teamCard?: TeamCard | null;
   /** Set when supabase_team_card.sql hasn't been run. */

@@ -735,10 +735,14 @@ collecting from 10–22 people is far too slow and failure-prone to gate a booki
 3. **Replenish** — each player who actually played refills their own team's credit. Either
    they top up manually, or their **saved card is charged off-session** at roster lock
    (`supabase_card_on_file.sql`).
-4. **Venue payout** — a pitch booking is a direct charge on the venue's own connected
-   account, so the money never passes through Uniter. Friendlies (`/api/challenges/accept`)
-   still pay the venue from credit by transfer (`payVenue`, `supabase_venue_payouts.sql`).
-   One connected account per venue (`lib/venue-account.ts`).
+4. **Venue payout** — a pitch booking, a friendly's pitch and a venue's event entry are
+   direct charges on the venue's own connected account, so the money never passes through
+   Uniter. One connected account per venue (`lib/venue-account.ts`).
+
+**Every team payment is now by team card** (user, 2 Dec): pitch bookings, friendlies and
+every event entry — whatever `NEXT_PUBLIC_FINANCE_MODE` says. Steps 1–3 above describe the
+credit ledger that is still in the code (and the web's money row while the switch is off);
+nothing a team pays for adds to or spends it any more.
 
 Everything is in **pence**, everywhere. Uniter's per-transaction fee lives in
 `lib/uniter-fee.ts` and is currently **0** — the rate is being agreed with partners. It was a
@@ -756,11 +760,17 @@ and `lib/event-revenue.ts` net the two per team — a fully refunded team stops 
 paying entry rather than leaving the cancelled event still claiming revenue.
 
 Variants:
-- **Secured posts** — the poster already paid the venue in cash via `/book`, so the flow skips
-  hold/capture; the challenger simply reimburses their half on join
-  (`reimburse_secured_pitch`).
-- **Tournaments** — a flat per-team buy-in comes out of team credit at join; the squad settles
-  their shares afterwards. Invitations can carry a per-team discount. Entry is written in
+- **Friendlies** (`lib/friendly-server.ts`, user 2 Dec) — each team pays its half of the
+  pitch with its team card, straight to the venue: the challenger's first, with its leader
+  present (a bank approval is shown to them), and only then is anything written and the
+  poster's half charged off-session. If the match can't stand — taken meanwhile, the slot
+  gone, the poster's card refused — the challenger is refunded. A post can only be accepted
+  while the venue can take cards and the poster has a team card.
+- **Secured posts** — the poster already booked and paid for the pitch (`/api/book/pitch`), so
+  the challenger's half is a direct charge on the **posting team's** linked bank account,
+  paying them back; refused until that team has linked one.
+- **Tournaments** — a flat per-team buy-in is charged to the team card at entry; the squad
+  settles their shares afterwards in Settle match fees. Invitations can carry a per-team discount. Entry is written in
   exactly two places (`supabase_tournament_entry_lockdown.sql`): `/api/tournaments/join` for
   anything paid, and the `enter_own_tournament` RPC for an organiser fielding a team in their
   own tournament, where there is no buy-in to take. `open_match_teams` takes no client
@@ -851,9 +861,9 @@ credit pay sheet or Settle Payments; every money surface is Team finance. So a
 phone build from 0.2.0 on needs the **server's** switch
 (`NEXT_PUBLIC_FINANCE_MODE=linked`) on before it reaches anyone: on credit,
 `/api/finance/*` answers 503 and `/api/tournaments/join` refuses a quote or a
-card finish rather than debit credit. Booking a pitch and friendlies still
-spend credit on the server, so it can only go on while those are off on the
-web too, or once they are rebuilt; on the phone they are off (v1 scope).
+card finish rather than debit credit. Booking a pitch, friendlies and every
+event entry are by team card on the server whatever the switch says (user,
+2 Dec).
 
 **The team card pays for event entries** (user, 19 Nov). A leader saves a card
 for the team in Team finance (`/api/finance/team-card`,
@@ -877,8 +887,12 @@ nothing charged), **charge** (the team card, confirmed server-side with the
 leader present, not off-session), and **finish** (after a bank approval the
 app drives — `resumeIntent` on the web, `handleNextAction` on the phone).
 Where the money goes is part of the charge: Uniter's own event is an ordinary
-sale, a venue's event names the venue's Stripe account as the destination, a
-team's event the host team's linked account. `finalizeEventEntry` is
+sale; a venue's or a team's event is a **direct charge** on the host's own
+account (the venue's, or the host team's linked one — `entryPayee`), the
+card copied onto it, Uniter's fee the application fee. A bank approval on a
+direct charge is finished on that account (`stripeForAccount` on the web,
+`onStripeAccount` on the phone), and the finish call names it. Every team
+payment goes through `chargeTeamCard` (`lib/team-card-server.ts`). `finalizeEventEntry` is
 idempotent and is also run by the Stripe webhook, so an app that dies after
 paying still ends up entered; it refunds the card if the event filled or was
 cancelled meanwhile. No team card → the route answers `NO_TEAM_CARD` and the
@@ -920,8 +934,8 @@ takes no application fee, and there's no "save this card" (a saved card lives
 on Uniter's account). Uniter does not refund payment requests; a member asks
 the team. Its events only reach Uniter on a **Connect webhook endpoint**
 (same URL, `STRIPE_CONNECT_WEBHOOK_SECRET`); `/api/finance/confirm-payment`
-covers the payer who comes back. Event entries to a venue's or team's event
-are still destination charges and need rebuilding for these accounts. With no linked account a request is bookkeeping: members pay the leader
+covers the payer who comes back. Event entries and friendlies charged on a
+venue's or team's account arrive there too. With no linked account a request is bookkeeping: members pay the leader
 directly and the leader ticks them off.
 
 One table, three kinds (`payment_requests.kind`):
@@ -1230,24 +1244,25 @@ Core chain: `match_posts → challenges → matches → match_confirmations`.
   staff-only; the apps' payouts run inside the routes that took the money. The transfer itself lives in
   `lib/venue-payout.ts` so `/api/tournaments/join` can pay a venue by calling the function
   rather than forging an HTTP request to a route that now demands a session.
-- **Accepting a match post runs on the server** (`/api/challenges/accept`). It claims the
-  post with a conditional update, reads the teams, fee and mode from the database, writes
-  the challenge / match / booking / squad rows and charges both halves via
-  `split_pitch_fee` or `reimburse_secured_pitch` — rolling back what it wrote if the charge
-  fails. `ChallengePanel` (and the phone) only name the post, the pitch option and their
-  team. The ledger functions (`hold_credit`, `release_hold`, `split_pitch_fee`,
-  `reimburse_secured_pitch`, `capture_and_settle`) were callable by anyone with the anon key
-  until `supabase_challenge_lockdown.sql` made them service-role only.
-  The fee comes from `pitches.price_per_hour`, or for a secured post from its verified booking
-  (`lib/secured-booking.ts`) — never from the post's `pitch_options`, which the poster writes.
-  The route pays the venue itself.
+- **Accepting a match post runs on the server** (`/api/challenges/accept`,
+  `lib/friendly-server.ts`). Three calls, like an entry: quote, charge the challenger's team
+  card, finish after a bank approval. `finalizeFriendly` claims the post with a conditional
+  update, writes the challenge / match / booking / squad rows and charges the poster's half —
+  rolling back and refunding the challenger if anything fails. It is idempotent on the
+  challenger's intent and also run by the webhook. `ChallengePanel` (and the phone) only name
+  the post, the pitch option and their team. The fee comes from `pitches.price_per_hour`, or
+  for a secured post from its verified booking (`lib/secured-booking.ts`) — never from the
+  post's `pitch_options`, which the poster writes. The ledger functions (`split_pitch_fee`,
+  `reimburse_secured_pitch`, …) are no longer called.
 - **Booking a pitch runs on the server too** (`/api/book/pitch`) — see Book above. If you
   change how a direct booking is priced, paid or posted, change the route, not the panels.
-- **Venue payouts happen inside the route that took the money** (`payVenue` from
-  `/api/challenges/accept`, `/api/tournaments/join` on credit).
-  `/api/connect/venue-transfer` is staff-only, kept for reconciling a failed transfer by hand.
-  A card booking needs no payout: it was charged on the venue's account, and is recorded in
-  `venue_transfers` with no transfer id so Reports still count it.
+- **Venues are paid by the charge itself.** A booking, a friendly's pitch and a venue's
+  event entry are charged on the venue's account and recorded in `venue_transfers` with no
+  transfer id, so Reports still count them. `payVenue` / `/api/connect/venue-transfer`
+  (staff-only) remain for reconciling an old credit-era transfer by hand.
+- **A venue account Stripe won't honour with this key is forgotten** (`forgetVenueAccount`):
+  the backfill copied some test-mode accounts as live (found 2 Dec), which left a venue
+  unable ever to link. A test account found in live mode is kept as the venue's test one.
 - **A venue's Stripe account is read through `lib/venue-account.ts`**, never off
   `pitches.stripe_account_id` — that column holds one account for both Stripe modes, so
   preview mode would overwrite a live one. It is still written in live mode, and read as

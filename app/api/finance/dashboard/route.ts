@@ -135,13 +135,22 @@ export async function GET(req: NextRequest) {
   let teamCard: FinanceDashboard["teamCard"] = null;
   let teamCardUnavailable: string | undefined;
   const entrySpend: Record<string, number> = {};
+  const matchSpend: Record<string, number> = {};
   if (isLeader) {
+    // What the team card paid per event entry and per friendly — Settle match
+    // fees shares out what was actually charged.
     const { data: spendRows } = await adminSupabase.from("team_finance_entries")
-      .select("open_match_id, amount_pence")
-      .eq("team_id", teamId).eq("kind", "spend").not("open_match_id", "is", null);
+      .select("open_match_id, match_id, amount_pence")
+      .eq("team_id", teamId).eq("kind", "spend")
+      .or("open_match_id.not.is.null,match_id.not.is.null");
     for (const s of spendRows ?? []) {
-      const id = s.open_match_id as string;
-      entrySpend[id] = (entrySpend[id] ?? 0) - (s.amount_pence as number);
+      if (s.open_match_id) {
+        const id = s.open_match_id as string;
+        entrySpend[id] = (entrySpend[id] ?? 0) - (s.amount_pence as number);
+      } else if (s.match_id) {
+        const id = s.match_id as string;
+        matchSpend[id] = (matchSpend[id] ?? 0) - (s.amount_pence as number);
+      }
     }
     const [balance, { data: entryRows }, squadRows] = await Promise.all([
       trackedBalancePence(teamId),
@@ -183,7 +192,7 @@ export async function GET(req: NextRequest) {
     requests,
     entries,
     squad,
-    ...(isLeader ? { entrySpend, teamCard, ...(teamCardUnavailable ? { teamCardUnavailable } : {}) } : {}),
+    ...(isLeader ? { entrySpend, matchSpend, teamCard, ...(teamCardUnavailable ? { teamCardUnavailable } : {}) } : {}),
   };
   // Per person, and it changes the moment someone pays or saves a card: no
   // client (the phone's fetch included) may hand back an earlier answer.

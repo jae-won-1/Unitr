@@ -3,7 +3,7 @@ import { stripe } from "@/lib/stripe";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCallerId, ownsPitch, forbidden, unauthorized } from "@/lib/api-auth";
 import { bankDetails, canTakeCards, STRIPE_DASHBOARD_URL } from "@/lib/connect-account";
-import { loadVenueAccount, saveVenueAccount } from "@/lib/venue-account";
+import { forgetVenueAccount, isStaleAccountError, loadVenueAccount, saveVenueAccount } from "@/lib/venue-account";
 import type { VenuePayoutStatus } from "@/lib/team-finance";
 
 export const dynamic = "force-dynamic";
@@ -28,13 +28,20 @@ export async function POST(req: NextRequest) {
     const ownerId = pitch?.venue_owner_id as string | null;
     if (!ownerId) return NextResponse.json({ error: "Pitch not found" }, { status: 404 });
 
+    const none: VenuePayoutStatus = { connected: false, submitted: false, ready: false, payoutsEnabled: false, details: null };
     const existing = await loadVenueAccount(ownerId);
-    if (!existing) {
-      const none: VenuePayoutStatus = { connected: false, submitted: false, ready: false, payoutsEnabled: false, details: null };
+    if (!existing) return NextResponse.json(none);
+
+    let account;
+    try {
+      account = await stripe.accounts.retrieve(existing.stripeAccountId);
+    } catch (err) {
+      // An account Stripe won't honour with this key (gone, or from the other
+      // mode) can never be finished: forget it, so the venue links afresh.
+      if (!isStaleAccountError(err)) throw err;
+      await forgetVenueAccount(ownerId, existing.stripeAccountId, err);
       return NextResponse.json(none);
     }
-
-    const account = await stripe.accounts.retrieve(existing.stripeAccountId);
     const flags = {
       detailsSubmitted: account.details_submitted ?? false,
       chargesReady: canTakeCards(account),

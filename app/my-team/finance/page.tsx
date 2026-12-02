@@ -488,7 +488,7 @@ export default function TeamFinancePage() {
         <SettleMatchFees
           teamId={teamId} captainId={captainId} userId={userId}
           requests={dashboard.requests}
-          entrySpend={dashboard.entrySpend}
+          entrySpend={dashboard.entrySpend} matchSpend={dashboard.matchSpend}
           onIssued={async () => { await reload(); setTab("dashboard"); }}
         />
       ) : (

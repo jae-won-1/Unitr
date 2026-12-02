@@ -1,4 +1,4 @@
-// Entering an event on linked finance — the client side of the three calls
+// Entering an event with the team card — the client side of the three calls
 // /api/tournaments/join takes (see the route and lib/event-entry-server.ts).
 // Shared by the web's EnterTournamentPanel and the phone's entry sheet: no
 // React, no DOM, no Stripe SDK. Each app finishes a bank approval with its own
@@ -19,8 +19,10 @@ export type EntryAnswer =
   | { kind: "quote"; totals: EntryTotals; card: { brand: string | null; last4: string | null } | null }
   /** No team card saved yet. */
   | { kind: "needs_card"; error: string; totals: EntryTotals }
-  /** The bank wants the leader to approve the charge in their app. */
-  | { kind: "needs_action"; clientSecret: string; paymentIntentId: string }
+  /** The bank wants the leader to approve the charge in their app. The intent
+   *  lives on `stripeAccountId` (the host's account) when it isn't null, so
+   *  the app's Stripe library must be pointed there to finish it. */
+  | { kind: "needs_action"; clientSecret: string; paymentIntentId: string; stripeAccountId: string | null }
   /** Refused — the reason is a sentence for the screen. `refunded` when the
    *  card was charged and has been given its money back. */
   | { kind: "refused"; error: string; refunded?: boolean };
@@ -48,7 +50,10 @@ async function call(target: EntryTarget, extra: Body): Promise<EntryAnswer> {
     return { kind: "quote", totals, card: (d.card as { brand: string | null; last4: string | null } | null) ?? null };
   }
   if (d.requiresAction && typeof d.clientSecret === "string" && typeof d.paymentIntentId === "string") {
-    return { kind: "needs_action", clientSecret: d.clientSecret, paymentIntentId: d.paymentIntentId };
+    return {
+      kind: "needs_action", clientSecret: d.clientSecret, paymentIntentId: d.paymentIntentId,
+      stripeAccountId: typeof d.stripeAccountId === "string" ? d.stripeAccountId : null,
+    };
   }
   if (d.processing) return { kind: "processing" };
   return { kind: "entered", totalPence: totals.totalPence };
@@ -65,6 +70,6 @@ export function payEntry(target: EntryTarget): Promise<EntryAnswer> {
 }
 
 /** Step 3 — after the bank's approval, record the entry. Safe to repeat. */
-export function finishEntry(target: EntryTarget, paymentIntentId: string): Promise<EntryAnswer> {
-  return call(target, { paymentIntentId });
+export function finishEntry(target: EntryTarget, paymentIntentId: string, stripeAccountId: string | null): Promise<EntryAnswer> {
+  return call(target, { paymentIntentId, ...(stripeAccountId ? { stripeAccountId } : {}) });
 }
