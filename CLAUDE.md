@@ -458,6 +458,16 @@ books its block through the same route (`hours` + `tournamentTitle`, team accoun
 `/api/book/pay-credit` is gone. "Turn into Match Post" on a Calendar booking is
 `/api/book/post`.
 
+**Card bookings are charged on the venue's own Stripe account** (user, 2 Dec), the way a
+payment request is charged on the team's: the money is the venue's from the start, Stripe
+pays it out and takes its processing fee from the venue, and Uniter's fee (if any) is the
+application fee. So `intent` answers with the venue's `stripeAccountId`, the card form
+confirms on that account (`stripeForAccount` on the web, `onStripeAccount` on the phone) and
+`card` sends the id back; `saved_card` copies the payer's saved card onto the venue's account
+for the charge. There is no "save this card" on a booking — it would be saved on the venue's
+account. A venue whose account can't take payments yet can't be booked by card
+(`VENUE_NOT_READY`); team credit still works and reaches the venue by transfer.
+
 **Who may write a booking** (`supabase_pitch_bookings_lockdown.sql`): the server, or the venue
 that owns the pitch — its calendar, manual bookings and payment marks. Only the server sets
 `stripe_payment_intent_id` or `post_id`. `pitches` are writable only by their own
@@ -523,11 +533,18 @@ the date carry over when switching pitch. A booking's colour is its **kind** (Un
 manual, tournament, league, open match), drawn as a solid block inset from its neighbours so
 back-to-back bookings read as separate.
 
-**Payout account** (Settings → Payouts) is linked inside the portal, not by
-a redirect: `components/ConnectOnboardingSheet.tsx` (Stripe's embedded
-onboarding, the same sheet Team finance uses), fed by
+**Payout account** (Settings → Payouts, `components/VenuePayoutPanel.tsx`) is
+linked inside the portal, not by a redirect: `components/ConnectOnboardingSheet.tsx`
+(Stripe's embedded onboarding, the same sheet Team finance uses), fed by
 `/api/connect/create-venue-account` with `embedded: true`. Without that flag
-the route still returns Stripe's hosted link — the sheet's fallback.
+the route still returns Stripe's hosted link — the sheet's fallback. It is the
+same kind of account as a team's (Stripe covers losses, full Stripe dashboard
+under the venue's own login), one per venue per Stripe mode in
+`venue_payout_accounts` (`lib/venue-account.ts`). Once Stripe can take card
+payments on it the tab is one row naming the bank, opening sort code, last 4,
+payout schedule and a link to the Stripe dashboard
+(`/api/connect/account-status`). **Card bookings are paid straight to it**
+(user, 2 Dec) — see Book.
 
 **Settings saves say what happened.** Every tab reports a failed write instead of showing
 "Saved". Opening hours (Schedule) live in `pitch_availability`, created by
@@ -715,9 +732,11 @@ collecting from 10–22 people is far too slow and failure-prone to gate a booki
 3. **Replenish** — each player who actually played refills their own team's credit. Either
    they top up manually, or their **saved card is charged off-session** at roster lock
    (`supabase_card_on_file.sql`).
-4. **Venue payout** — Uniter transfers the pitch fee to the venue's **Stripe Connect** account
-   (`supabase_venue_payouts.sql`). One connected account per venue. Test mode only; real
-   payouts need KYC/onboarding and a fintech review.
+4. **Venue payout** — a booking paid **by card** is a direct charge on the venue's own
+   connected account, so the money never passes through Uniter; one paid from **team
+   credit** is transferred to that account from Uniter's balance (`payVenue`,
+   `supabase_venue_payouts.sql`). One connected account per venue
+   (`lib/venue-account.ts`).
 
 Everything is in **pence**, everywhere. Uniter's per-transaction fee lives in
 `lib/uniter-fee.ts` and is currently **0** — the rate is being agreed with partners. It was a
@@ -946,6 +965,30 @@ bank account, requests as posts with an Active / Completed / All filter),
 Settle match fees, and a + for a new request or the joining fee. It is a page,
 not a sheet — sub-tabs, a feed, a filter and a drill-down don't fit one.
 
+## Preview mode
+
+A way to try every payment without real money (user, 2 Dec): the same code deployed a
+second time on **Stripe's test keys, against the live database**. `docs/PREVIEW_MODE.md` is
+the setup. The web preview is its own address and shows an amber "Preview mode" pill on
+every page (`components/PreviewBanner`, whenever the key is a test one — local development
+too). The phone has one app for both: a **Preview mode** switch on Profile
+(`mobile/src/components/preview-mode.tsx`) points it at the preview server and Stripe's test
+key (`lib/app-env.native.ts`), read before anything renders; switching restarts the app.
+
+Sharing the database is the point and the risk, and three rules contain it:
+
+- **Only testers can use the preview server.** With `UNITR_PREVIEW=1` set, `getCaller`
+  (`lib/api-auth.ts`) treats anyone not in `PREVIEW_TESTERS` as signed out, and refuses
+  everyone if the key is live. `/api/preview/access` is what the phone asks before switching.
+  A test payment there still marks a real request paid — test with a test team.
+- **Test money never touches team credit**, which is real money Uniter holds: the webhook,
+  `/api/settle-match` and `/api/credit/apply-replenishment` ignore a payment whose
+  `livemode` is false, and every route that would spend credit refuses on a test key
+  (`refuseCreditInTestMode`, `lib/preview-mode.ts`).
+- **Anything kept per Stripe account is kept per mode** — `team_finance_accounts`,
+  `team_cards`, `venue_payout_accounts` — so a test account never replaces a live one, and
+  saved cards on `profiles` are never written on a test key (`stripeTestMode()`).
+
 ## Data model
 
 Schema updates live as `supabase_*.sql` at the repo root and are applied by hand in
@@ -1004,6 +1047,7 @@ Core chain: `match_posts → challenges → matches → match_confirmations`.
 | `supabase_team_finance_captain_exempt.sql` | `payment_requests.captain_exempt` — the joining fee can leave the captain off. Additive; without it the exemption is refused and everything else works. Run after `supabase_team_finance.sql` |
 | `supabase_account_deletion.sql` | `hand_over_team()` (captaincy to a co-captain, re-filing the captain-keyed rows) and `delete_auth_identities()`, both service-role only — called by `/api/team/hand-over` and `/api/account/delete`; run after `supabase_co_captains.sql`, `supabase_captain_joining_fee.sql`, `supabase_joining_fee_current.sql`, `supabase_pilot_security.sql` |
 | `supabase_gender_non_binary.sql` | `profiles.gender` accepts `non_binary` again; run after `supabase_gender_categories.sql` |
+| `supabase_venue_payout_accounts.sql` | `venue_payout_accounts` — a venue's Stripe account per Stripe mode (charges ready, payouts enabled, who linked it), backfilled from `pitches.stripe_account_id`. RLS on, no policies (server only). Additive; until it is run live mode falls back to the pitches column and preview mode can't link a venue. No dependencies |
 | `supabase_card_and_credit_lockdown.sql` | `profiles` card columns (`stripe_customer_id`, `stripe_payment_method_id`, `card_brand`, `card_last4`) writable only by the server — a client may clear them, never set them; `record_cash_credit` and `reimburse_team` become service-role only. **Run only once the card-save routes are deployed**; after `supabase_pilot_security.sql`, `supabase_card_on_file.sql`, `supabase_co_captains.sql`, `supabase_team_tournaments.sql` |
 
 ## Conventions worth knowing
@@ -1200,8 +1244,14 @@ Core chain: `match_posts → challenges → matches → match_confirmations`.
 - **Booking a pitch runs on the server too** (`/api/book/pitch`) — see Book above. If you
   change how a direct booking is priced, paid or posted, change the route, not the panels.
 - **Venue payouts happen inside the route that took the money** (`payVenue` from
-  `/api/book/pitch`, `/api/challenges/accept`, `/api/tournaments/join`).
+  `/api/book/pitch` on credit, `/api/challenges/accept`, `/api/tournaments/join`).
   `/api/connect/venue-transfer` is staff-only, kept for reconciling a failed transfer by hand.
+  A card booking needs no payout: it was charged on the venue's account, and is recorded in
+  `venue_transfers` with no transfer id so Reports still count it.
+- **A venue's Stripe account is read through `lib/venue-account.ts`**, never off
+  `pitches.stripe_account_id` — that column holds one account for both Stripe modes, so
+  preview mode would overwrite a live one. It is still written in live mode, and read as
+  the fallback until `supabase_venue_payout_accounts.sql` is run.
 
 ## Technical areas still requiring real expertise
 
