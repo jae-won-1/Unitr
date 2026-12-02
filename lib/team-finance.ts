@@ -57,12 +57,41 @@ export type FinanceEntry = {
 export type FinanceAccount = {
   /** A Stripe account exists for the team. */
   linked: boolean;
+  /** The holder has answered Stripe's questions (Stripe may still be checking them). */
+  submitted?: boolean;
   /** …and it can receive payments. */
   ready: boolean;
   /** The viewer is the person whose Stripe account it is. */
   linkedByMe: boolean;
   linkedByName: string | null;
 };
+
+/**
+ * What a leader sees on opening the linked account: read from Stripe when
+ * asked (/api/finance/account action "details"), never stored by Uniter.
+ * Stripe only ever gives out the last 4 digits of the account number.
+ */
+export type BankAccountDetails = {
+  bankName: string | null;
+  last4: string | null;
+  /** "04-00-04" — UK accounts only. */
+  sortCode: string | null;
+  cardPayments: boolean;
+  payouts: boolean;
+  /** "Daily, 7 days after each payment" */
+  payoutSchedule: string | null;
+  /** Stripe wants more from the account holder before it can carry on. */
+  needsAttention: boolean;
+};
+
+/** "Monzo Bank ••0796" — Stripe names banks in capitals, "LIMITED" and all. */
+export function bankLabel(b: { bankName: string | null; last4: string | null } | null | undefined): string {
+  if (!b?.last4) return "Bank account";
+  const name = (b.bankName ?? "")
+    .replace(/\b(PLC|LIMITED|LTD)\b\.?/gi, "").trim()
+    .toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  return `${name || "Bank account"} ••${b.last4}`;
+}
 
 export type SquadMember = { playerId: string; name: string; isCaptain: boolean };
 
@@ -306,7 +335,7 @@ export async function confirmRequestPayment(paymentIntentId: string, stripeAccou
   return read<{ applied: boolean }>(await authedPost("/api/finance/confirm-payment", { paymentIntentId, stripeAccountId }));
 }
 
-export type AccountAction = "link" | "session" | "refresh" | "dashboard";
+export type AccountAction = "link" | "session" | "refresh" | "dashboard" | "details";
 
 /**
  * `returnTo` is for the phone, with action "link": the app's own link
@@ -315,8 +344,8 @@ export type AccountAction = "link" | "session" | "refresh" | "dashboard";
  */
 export async function accountAction(
   teamId: string, action: AccountAction, returnTo?: string,
-): Promise<{ url?: string; clientSecret?: string; account?: FinanceAccount } | Failed> {
-  return read<{ url?: string; clientSecret?: string; account?: FinanceAccount }>(
+): Promise<{ url?: string; clientSecret?: string; account?: FinanceAccount; details?: BankAccountDetails } | Failed> {
+  return read<{ url?: string; clientSecret?: string; account?: FinanceAccount; details?: BankAccountDetails }>(
     await authedPost("/api/finance/account", { teamId, action, ...(returnTo ? { returnTo } : {}) }));
 }
 
