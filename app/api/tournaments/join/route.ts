@@ -192,6 +192,13 @@ export async function POST(req: NextRequest) {
     // Linked finance: no credit to debit — the buy-in is paid by card.
     if (LINKED_FINANCE) return await enterByCard(userId, body);
 
+    // Uniter's own events are always paid by team card (user, 2 Dec), even
+    // with the switch off: Uniter takes the money as an ordinary sale, so
+    // nothing about them depends on team credit.
+    const { data: host } = await adminSupabase
+      .from("open_matches").select("organiser_admin_id").eq("id", openMatchId).maybeSingle();
+    if (host?.organiser_admin_id) return await enterByCard(userId, body);
+
     // On credit from here — which a test-key server must not spend.
     const preview = refuseCreditInTestMode();
     if (preview) return preview;

@@ -9,13 +9,16 @@ import BookPitchPanel from "@/components/BookPitchPanel";
 import { seedAvailabilityFromPoll, squadPlayerIds } from "@/lib/event-availability";
 import { loadLedTeam } from "@/lib/team-leadership";
 import { feeOn, UNITER_FEE_ENABLED, UNITER_FEE_LABEL } from "@/lib/uniter-fee";
+import { cardLabel, failed, loadDashboard } from "@/lib/team-finance";
 
 // Captain-hosted tournament creation.
-//   1. The captain books & pays for a multi-hour pitch block upfront from team
-//      credit (min 2 hours) — the cash goes to the venue like a secured booking.
+//   1. The captain books & pays for a multi-hour pitch block upfront with the
+//      TEAM CARD saved in Team finance (min 2 hours), charged on the venue's
+//      own Stripe account like any booking — never team credit (user, 2 Dec).
 //   2. A tournament listing is posted (open_matches, match_type='tournament',
 //      organiser_team_id set) so other teams buy in from the Play feed.
-//   3. Each buy-in reimburses THIS team's credit (handled in /api/tournaments/join).
+//   3. Each buy-in is paid to this team's linked bank account
+//      (/api/tournaments/join, lib/event-entry-server.ts).
 // Constraints: at least 4 teams, at least a 2-hour booking.
 
 type Pitch = {
@@ -47,7 +50,8 @@ export default function CreateTournamentPage() {
   const { user } = useAuth();
 
   const [team, setTeam] = useState<{ id: string; name: string; location: string | null } | null>(null);
-  const [creditPence, setCreditPence] = useState<number | null>(null);
+  // The team card saved in Team finance — what the block is paid with.
+  const [teamCard, setTeamCard] = useState<string | null | undefined>(undefined);
   const [pitches, setPitches] = useState<Pitch[]>([]);
   const [loadingPitches, setLoadingPitches] = useState(true);
 
@@ -66,16 +70,15 @@ export default function CreateTournamentPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Load the captain's team + credit.
+  // Load the captain's team + its team card.
   useEffect(() => {
     if (!user) return;
     loadLedTeam<{ id: string; name: string; location: string | null }>(user.id, "id, name, location")
       .then(async (data) => {
         setTeam(data);
         if (data) {
-          const { data: credit } = await supabase.from("team_credits")
-            .select("balance_pence, reserved_pence").eq("team_id", data.id).maybeSingle();
-          setCreditPence(credit ? credit.balance_pence - (credit.reserved_pence ?? 0) : 0);
+          const dash = await loadDashboard(data.id);
+          setTeamCard(!failed(dash) && dash.teamCard ? cardLabel(dash.teamCard) : null);
         }
       });
   }, [user]);
@@ -95,7 +98,6 @@ export default function CreateTournamentPage() {
   const pitchFeePence = pitch ? pitch.price_per_hour * 100 * hours : 0;
   const uniterFeePence = feeOn(pitchFeePence);
   const totalPence = pitchFeePence + uniterFeePence;
-  const creditShort = creditPence !== null && creditPence < totalPence;
 
   const handleCreate = async () => {
     if (!user || !team) { setError("Only team captains can host a tournament."); return; }
@@ -105,17 +107,17 @@ export default function CreateTournamentPage() {
     if (!pitch) { setError("Choose a pitch."); return; }
     if (!date || !startTime) { setError("Pick a date and start time."); return; }
     if (hours < MIN_HOURS) { setError(`Book the pitch for at least ${MIN_HOURS} hours.`); return; }
-    if (creditShort) { setError(`Your team needs £${(totalPence / 100).toFixed(2)} in available credit to book the pitch. Top up in My Team.`); return; }
+    if (teamCard === null) { setError("Add a team card in Team finance first — it pays for the pitch."); return; }
 
     setSaving(true);
     setError(null);
 
     // 1–3) Book and pay for the block on the server: /api/book/pitch prices it
-    //      from the pitch, checks every hour is free, takes it from the team's
-    //      account, writes the booking and pays the venue. (This page used to
+    //      from the pitch, checks every hour is free, charges the team card on
+    //      the venue's account and writes the booking. (This page used to
     //      write the booking itself, price included.)
     const payRes = await authedPost("/api/book/pitch", {
-      method: "credit", pitchId: pitch.id, date, time: startTime, hours,
+      method: "team_card", pitchId: pitch.id, date, time: startTime, hours,
       teamId: team.id, tournamentTitle: title.trim(),
     }).catch(() => null);
     const payData = payRes ? await payRes.json().catch(() => null) : null;
@@ -123,9 +125,7 @@ export default function CreateTournamentPage() {
       setSaving(false);
       setError(payData?.code === "SLOT_TAKEN"
         ? "That pitch is already booked during part of this slot. Pick another time or pitch."
-        : payData?.code === "SHORTFALL"
-          ? "Not enough team credit. Top up in My Team."
-          : (payData?.error ?? "Couldn't reserve the pitch. Please try again."));
+        : (payData?.error ?? "Couldn't reserve the pitch. Please try again."));
       return;
     }
     const booking = { id: payData.bookingId as string };
@@ -232,10 +232,14 @@ export default function CreateTournamentPage() {
         </div>
       ) : (
         <div className="flex flex-col gap-5">
-          {/* Credit strip */}
-          <div className="bg-accent/5 border border-accent/20 rounded-xl px-4 py-3 flex items-center justify-between">
-            <span className="text-xs text-text-secondary">Team credit available</span>
-            <span className="text-sm font-bold text-accent-ink">{creditPence === null ? "…" : `£${(creditPence / 100).toFixed(2)}`}</span>
+          {/* What pays for the pitch */}
+          <div className="bg-accent/5 border border-accent/20 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+            <span className="text-xs text-text-secondary">Pitch paid with</span>
+            {teamCard === null ? (
+              <a href="/my-team/finance" className="text-xs font-bold text-accent-ink">Add a team card →</a>
+            ) : (
+              <span className="text-sm font-bold text-accent-ink">{teamCard ?? "…"}</span>
+            )}
           </div>
 
           {error && (
@@ -326,8 +330,8 @@ export default function CreateTournamentPage() {
               {UNITER_FEE_ENABLED && (
                 <div className="flex justify-between text-text-secondary"><span>Uniter fee ({UNITER_FEE_LABEL})</span><span className="font-semibold text-text-primary">£{(uniterFeePence / 100).toFixed(2)}</span></div>
               )}
-              <div className="flex justify-between border-t border-border pt-1.5 mt-1.5"><span className="font-semibold">Paid now from team credit</span><span className="font-bold text-accent-ink">£{(totalPence / 100).toFixed(2)}</span></div>
-              <p className="text-[11px] text-text-secondary pt-1">Each of the other {Math.max(0, Number(maxTeams) - 1)} teams pays £{Number(buyIn || 0).toFixed(2)} to join — reimbursed straight to your team credit.</p>
+              <div className="flex justify-between border-t border-border pt-1.5 mt-1.5"><span className="font-semibold">Paid now with the team card</span><span className="font-bold text-accent-ink">£{(totalPence / 100).toFixed(2)}</span></div>
+              <p className="text-[11px] text-text-secondary pt-1">Each of the other {Math.max(0, Number(maxTeams) - 1)} teams pays £{Number(buyIn || 0).toFixed(2)} to join — paid to your team&apos;s linked bank account.</p>
             </section>
           )}
 

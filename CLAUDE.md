@@ -446,8 +446,9 @@ bookings are listed on the Calendar, not here. A booked pitch can be turned into
 
 **Booking runs on the server** (`/api/book/pitch`). It reads the price from `pitches`, checks
 the hour is still free with `lib/pitch-day.ts` — the same rule the day grid draws — takes the
-money and only then writes the `pitch_bookings` row. Four methods: `credit` (a team leader
-pays from the team's account), `saved_card` (charged off-session; `REQUIRES_ACTION` sends the
+money and only then writes the `pitch_bookings` row. Four methods, none of them team credit
+(user, 2 Dec): `team_card` (a team leader pays with the team card saved in Team finance —
+also how `/play/create-tournament` pays for its block), `saved_card` (charged off-session; `REQUIRES_ACTION` sends the
 payer to the card form), `intent` (a PaymentIntent tied to that pitch, date and hour by its
 metadata) and `card` (that intent confirmed — verified and booked, idempotent on the intent id,
 refunded if the hour was taken meanwhile). `autoPost` makes the booking a secured match post in
@@ -466,7 +467,9 @@ confirms on that account (`stripeForAccount` on the web, `onStripeAccount` on th
 `card` sends the id back; `saved_card` copies the payer's saved card onto the venue's account
 for the charge. There is no "save this card" on a booking — it would be saved on the venue's
 account. A venue whose account can't take payments yet can't be booked by card
-(`VENUE_NOT_READY`); team credit still works and reaches the venue by transfer.
+(`VENUE_NOT_READY`). A team-card booking is a `spend` row in `team_finance_entries`; if the
+team card's bank wants an approval the route drops the payment (`REQUIRES_ACTION`) and the
+leader pays by their own card instead.
 
 **Who may write a booking** (`supabase_pitch_bookings_lockdown.sql`): the server, or the venue
 that owns the pitch — its calendar, manual bookings and payment marks. Only the server sets
@@ -732,11 +735,10 @@ collecting from 10–22 people is far too slow and failure-prone to gate a booki
 3. **Replenish** — each player who actually played refills their own team's credit. Either
    they top up manually, or their **saved card is charged off-session** at roster lock
    (`supabase_card_on_file.sql`).
-4. **Venue payout** — a booking paid **by card** is a direct charge on the venue's own
-   connected account, so the money never passes through Uniter; one paid from **team
-   credit** is transferred to that account from Uniter's balance (`payVenue`,
-   `supabase_venue_payouts.sql`). One connected account per venue
-   (`lib/venue-account.ts`).
+4. **Venue payout** — a pitch booking is a direct charge on the venue's own connected
+   account, so the money never passes through Uniter. Friendlies (`/api/challenges/accept`)
+   still pay the venue from credit by transfer (`payVenue`, `supabase_venue_payouts.sql`).
+   One connected account per venue (`lib/venue-account.ts`).
 
 Everything is in **pence**, everywhere. Uniter's per-transaction fee lives in
 `lib/uniter-fee.ts` and is currently **0** — the rate is being agreed with partners. It was a
@@ -1242,7 +1244,7 @@ Core chain: `match_posts → challenges → matches → match_confirmations`.
 - **Booking a pitch runs on the server too** (`/api/book/pitch`) — see Book above. If you
   change how a direct booking is priced, paid or posted, change the route, not the panels.
 - **Venue payouts happen inside the route that took the money** (`payVenue` from
-  `/api/book/pitch` on credit, `/api/challenges/accept`, `/api/tournaments/join`).
+  `/api/challenges/accept`, `/api/tournaments/join` on credit).
   `/api/connect/venue-transfer` is staff-only, kept for reconciling a failed transfer by hand.
   A card booking needs no payout: it was charged on the venue's account, and is recorded in
   `venue_transfers` with no transfer id so Reports still count it.

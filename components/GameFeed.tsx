@@ -380,6 +380,7 @@ function EnterTournamentButton({ t, teamId, teamName, onJoined }: {
             joinedCount: t.joinedCount,
             organiserName: t.organiserTeamName ?? t.organiserAdminName ?? t.pitchName,
             inviteDiscountPence: t.inviteDiscountPence,
+            uniterHosted: t.uniterHosted,
           }}
           myTeamId={teamId}
           myTeamName={teamName}

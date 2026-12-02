@@ -44,6 +44,8 @@ export type EnterTournamentTarget = {
   // back to the pitch.
   organiserName: string;
   inviteDiscountPence: number;
+  // Uniter's own event: always paid by team card, whatever the finance switch says.
+  uniterHosted?: boolean;
 };
 
 export default function EnterTournamentPanel({
@@ -75,6 +77,8 @@ export default function EnterTournamentPanel({
   const [processing, setProcessing] = useState(false);
 
   const buyIn = Math.max(0, t.pricePerTeamPence - t.inviteDiscountPence);
+  // The team card, not credit: on linked finance, and for Uniter's own events always.
+  const byCard = LINKED_FINANCE || Boolean(t.uniterHosted);
 
   const handleJoin = async () => {
     if (!user || !myTeamId) { setError("You need to be a captain or co-captain to enter a tournament."); return; }
@@ -83,7 +87,7 @@ export default function EnterTournamentPanel({
     setShortfall(null);
 
     // Linked finance: price it on the team card first; nothing is charged.
-    if (LINKED_FINANCE) {
+    if (byCard) {
       setNeedsCard(false);
       const answer = await quoteEntry({ openMatchId: t.id, teamId: myTeamId, teamName: myTeamName });
       setSaving(false);
@@ -180,7 +184,7 @@ export default function EnterTournamentPanel({
           <p className="text-lg font-bold mb-1">You&apos;re in!</p>
           <p className="text-sm text-text-secondary mb-5">
             {myTeamName} has entered <span className="font-semibold text-text-primary">{t.title}</span>.{" "}
-            {LINKED_FINANCE
+            {byCard
               ? (processing
                   ? <>The payment is going through; the entry is confirmed the moment it lands.</>
                   : paidPence && paidPence > 0
@@ -264,7 +268,7 @@ export default function EnterTournamentPanel({
         ) : (
         <>
         <p className="text-xs text-text-secondary mb-4">
-          {LINKED_FINANCE
+          {byCard
             ? <>The buy-in is charged to your team card and paid to {t.organiserName} — the next step shows the
                 total with the service fee before anything is charged.</>
             : <>The buy-in comes out of your team credit now and is paid to {t.organiserName}. Your players
@@ -288,7 +292,7 @@ export default function EnterTournamentPanel({
 
         <button onClick={handleJoin} disabled={saving || !myTeamId}
           className="w-full py-3 rounded-btn bg-accent text-white font-bold text-sm disabled:opacity-50">
-          {saving ? "Entering…" : LINKED_FINANCE ? (buyIn > 0 ? "Continue" : "Enter") : `Pay £${(buyIn / 100).toFixed(2)} & Enter`}
+          {saving ? "Entering…" : byCard ? (buyIn > 0 ? "Continue" : "Enter") : `Pay £${(buyIn / 100).toFixed(2)} & Enter`}
         </button>
         {!myTeamId && <p className="text-[11px] text-text-secondary text-center mt-2">Only a team’s captain or co-captain can enter a tournament.</p>}
         </>

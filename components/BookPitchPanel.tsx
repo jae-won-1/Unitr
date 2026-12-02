@@ -9,9 +9,9 @@ import { loadPitchDay, type DaySlot } from "@/lib/pitch-day";
 import { stripeForAccount, cardElementOptions } from "@/lib/stripe-client";
 import { useAuth } from "@/contexts/AuthContext";
 import { DatePicker, TimePicker } from "@/components/DateTimePickers";
-import TopUpModal from "@/components/TopUpModal";
 import { loadLedTeam } from "@/lib/team-leadership";
 import { authedPost } from "@/lib/authed-fetch";
+import { cardLabel, failed, loadDashboard } from "@/lib/team-finance";
 import { feeOn, UNITER_FEE_ENABLED, UNITER_FEE_LABEL, UNITER_FEE_RATE } from "@/lib/uniter-fee";
 import { confirmCardPayment } from "@/lib/confirm-payment";
 import "leaflet/dist/leaflet.css";
@@ -142,27 +142,25 @@ function PaySavedCardInline({ totalPence, savedCard, working, onPay, onUseDiffer
 }
 
 // ── Confirm & Pay for a booking ───────────────────────────────
-// Captains choose team credit or card; everyone else pays by card only.
-// Only the pitch fee is debited from credit; card payments add the 5% fee.
-function BookingPaymentModal({ pitch, date, time, isCaptain, teamCreditPence, savedCard, forceCardEntry, working, error, onCancel, onPayCredit, onPaySavedCard, onCardPaid, onError, onTopUp }: {
+// Captains can pay with the team card saved in Team finance; anyone can pay by
+// their own card. Never team credit (user, 2 Dec). Every payment is made on
+// the venue's own Stripe account (app/api/book/pitch).
+function BookingPaymentModal({ pitch, date, time, isCaptain, teamCard, savedCard, forceCardEntry, working, error, onCancel, onPayTeamCard, onPaySavedCard, onCardPaid, onError }: {
   pitch: Pitch; date: string; time: string;
-  isCaptain: boolean; teamCreditPence: number | null; savedCard: SavedCard | null;
+  isCaptain: boolean; teamCard: { label: string } | null; savedCard: SavedCard | null;
   forceCardEntry: boolean;
   working: boolean; error: string | null;
   onCancel: () => void;
-  onPayCredit: () => void;
+  onPayTeamCard: () => void;
   onPaySavedCard: () => void;
   onCardPaid: (intentId: string, stripeAccountId: string) => void;
   onError: (msg: string) => void;
-  onTopUp: (shortfallPence: number) => void;
 }) {
   const pitchFeePence = Math.round(pitch.price_per_hour * 100);
   const uniterFeePence = feeOn(pitchFeePence);
   const cardTotalPence = pitchFeePence + uniterFeePence;
-  const creditOk = isCaptain && teamCreditPence !== null && teamCreditPence >= cardTotalPence;
-  const shortfallPence = Math.max(0, cardTotalPence - (teamCreditPence ?? 0));
 
-  const [method, setMethod] = useState<"credit" | "card">(creditOk ? "credit" : "card");
+  const [method, setMethod] = useState<"team_card" | "card">(isCaptain && teamCard && !forceCardEntry ? "team_card" : "card");
   const [useManualEntry, setUseManualEntry] = useState(false);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   // The venue's Stripe account the intent lives on — Stripe.js must be told.
@@ -208,64 +206,42 @@ function BookingPaymentModal({ pitch, date, time, isCaptain, teamCreditPence, sa
           </div>
         </div>
 
-        {/* Payment method — captains pick; others are card-only */}
-        {isCaptain ? (
+        {/* Payment method — a captain can use the team card; anyone their own card */}
+        {isCaptain && (
           <div className="mb-4">
             <p className="text-[10px] font-semibold text-text-secondary uppercase tracking-wider mb-2">Pay with</p>
             <div className="grid grid-cols-2 gap-2">
-              <button onClick={() => setMethod("credit")}
-                className={`rounded-xl border p-3 text-left transition-colors ${
-                  method === "credit" ? "border-accent bg-accent/10" : "border-border bg-surface-2"
+              <button onClick={() => teamCard && setMethod("team_card")} disabled={!teamCard}
+                className={`rounded-xl border p-3 text-left transition-colors disabled:opacity-50 ${
+                  method === "team_card" ? "border-accent bg-accent/10" : "border-border bg-surface-2"
                 }`}>
-                <p className="text-sm font-semibold">Team credit</p>
+                <p className="text-sm font-semibold">Team card</p>
                 <p className="text-[10px] text-text-secondary mt-0.5">
-                  {teamCreditPence === null ? "—" : `£${(teamCreditPence / 100).toFixed(2)} available`}
+                  {teamCard ? teamCard.label : "Add one in Team finance"}
                 </p>
-                {!creditOk && teamCreditPence !== null && (
-                  <p className="text-[10px] text-red-600 mt-0.5">£{(shortfallPence / 100).toFixed(2)} short</p>
-                )}
               </button>
               <button onClick={() => setMethod("card")}
                 className={`rounded-xl border p-3 text-left transition-colors ${
                   method === "card" ? "border-accent bg-accent/10" : "border-border bg-surface-2"
                 }`}>
-                <p className="text-sm font-semibold">Card</p>
+                <p className="text-sm font-semibold">Your card</p>
                 <p className="text-[10px] text-text-secondary mt-0.5">Pay by debit/credit card</p>
               </button>
             </div>
-          </div>
-        ) : (
-          <div className="mb-4 bg-surface border border-border rounded-btn px-3 py-2.5">
-            <p className="text-xs font-semibold">Paying by card</p>
-            <p className="text-[10px] text-text-secondary mt-0.5">Team credit is available to team captains only.</p>
           </div>
         )}
 
         {error && <p className="text-xs text-red-600 mb-3">{error}</p>}
 
         {/* Payment action */}
-        {method === "credit" && !creditOk ? (
-          <div>
-            <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-xl px-3 py-2.5 mb-3">
-              <p className="text-xs font-semibold text-yellow-600 mb-0.5">Not enough team credit</p>
-              <p className="text-[11px] text-yellow-200">
-                This booking costs £{(cardTotalPence / 100).toFixed(2)} but your team only has £{((teamCreditPence ?? 0) / 100).toFixed(2)}.
-                Top up £{(shortfallPence / 100).toFixed(2)} to pay with credit?
-              </p>
-            </div>
-            <div className="flex gap-3">
-              <button onClick={() => setMethod("card")} className="flex-1 py-3 rounded-xl border border-border text-sm font-semibold text-text-secondary">Pay by card</button>
-              <button onClick={() => onTopUp(shortfallPence)} className="flex-1 py-3 rounded-btn bg-accent text-white font-bold text-sm">Top up now</button>
-            </div>
-          </div>
-        ) : method === "credit" ? (
+        {method === "team_card" && teamCard ? (
           <div className="flex gap-3">
             <button onClick={onCancel} disabled={working} className="flex-1 py-3 rounded-xl border border-border text-sm font-semibold text-text-secondary disabled:opacity-50">Cancel</button>
-            <button onClick={onPayCredit} disabled={working}
+            <button onClick={onPayTeamCard} disabled={working}
               className="flex-1 py-3 rounded-btn bg-accent text-white font-bold text-sm disabled:opacity-50 flex items-center justify-center gap-2">
               {working
                 ? <><svg className="animate-spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>Booking…</>
-                : `Pay £${(cardTotalPence / 100).toFixed(2)} with credit`}
+                : `Pay £${(cardTotalPence / 100).toFixed(2)}`}
             </button>
           </div>
         ) : showSavedCard ? (
@@ -343,8 +319,8 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
   // Present only when the user runs a team (captain or co-captain), so it
   // doubles as the "is this user an admin/captain?" flag for payment options.
   const [team, setTeam] = useState<{ id: string; name: string; location: string | null; format: string | null; captain_id: string } | null>(null);
-  // Available team credit (balance − reserved), in pence. null = not loaded / no account.
-  const [teamCreditPence, setTeamCreditPence] = useState<number | null>(null);
+  // The team card saved in Team finance, which a captain can pay with.
+  const [teamCard, setTeamCard] = useState<{ label: string } | null>(null);
   const isCaptain = team !== null;
   // Card already on file — lets any card payment skip manual entry.
   const [savedCard, setSavedCard] = useState<SavedCard | null>(null);
@@ -368,8 +344,6 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
   const [booking, setBooking] = useState(false);
   const [bookedInfo, setBookedInfo] = useState<{ pitch: Pitch; date: string; time: string; posted: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Shortfall to top up, set when a captain opts to top up from the payment modal.
-  const [topUpShortfall, setTopUpShortfall] = useState<number | null>(null);
 
   const formats = ["All", "5-a-side", "7-a-side", "8-a-side", "11-a-side"];
   // Compare on the hour since slots are hourly (TimePicker can return :15/:30/:45)
@@ -397,10 +371,9 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
       if (ownTeam?.name) {
         setTeam(ownTeam);
         setBookerName(ownTeam.name);
-        // Load the team pot so the captain can choose to pay from credit.
-        const { data: credit } = await supabase.from("team_credits")
-          .select("balance_pence, reserved_pence").eq("team_id", ownTeam.id).maybeSingle();
-        setTeamCreditPence(credit ? credit.balance_pence - (credit.reserved_pence ?? 0) : 0);
+        // The team card, so the captain can choose to pay with it.
+        const dash = await loadDashboard(ownTeam.id);
+        if (!failed(dash) && dash.teamCard) setTeamCard({ label: cardLabel(dash.teamCard) });
       } else {
         const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", user!.id).maybeSingle();
         setBookerName((profile as { full_name?: string } | null)?.full_name ?? "Session booking");
@@ -455,7 +428,7 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
   // Book through /api/book/pitch, which prices the pitch, checks the hour is
   // still free, takes the payment and writes the booking (and, for "lock in a
   // pitch first", the secured match post).
-  //   "credit"     — captain pays from the team's account;
+  //   "team_card"  — a captain pays with the team card;
   //   "saved_card" — the card on file is charged off-session;
   //   "card"       — the card form already confirmed the route's intent.
   // A saved card whose bank wants the payer present falls back to the form.
@@ -465,7 +438,7 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
       ? { ...prev, [pitchId]: prev[pitchId].map((s) => s.time === time ? { ...s, status: "booked" } : s) }
       : prev);
 
-  const completeBooking = async (method: "credit" | "saved_card" | "card", intentId?: string, stripeAccountId?: string) => {
+  const completeBooking = async (method: "team_card" | "saved_card" | "card", intentId?: string, stripeAccountId?: string) => {
     if (!pendingSlot) return;
     const { pitch, date, time } = pendingSlot;
     if (!user) { setError("You must be signed in to book."); setPendingSlot(null); return; }
@@ -486,12 +459,11 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
     if (!d?.ok) {
       if (d?.code === "REQUIRES_ACTION") { setForceCardEntry(true); setError(d.error); return; }
       if (d?.code === "SLOT_TAKEN") { markTaken(pitch.id, time); setPendingSlot(null); setError(d.error); return; }
-      if (d?.code === "SHORTFALL") { setError("Not enough team credit. Top up in My Team."); return; }
+      if (d?.code === "NO_TEAM_CARD") { setError(d.error); return; }
       if (d?.code === "VENUE_NOT_READY") { setError(d.error); return; }
       setError(d?.error ?? "Couldn't complete the booking. Please try again.");
       return;
     }
-    if (typeof d.newBalancePence === "number") setTeamCreditPence(d.newBalancePence);
 
     // Reflect the new booking locally so the slot flips to "taken" instantly
     markTaken(pitch.id, time);
@@ -696,35 +668,16 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
           date={pendingSlot.date}
           time={pendingSlot.time}
           isCaptain={isCaptain}
-          teamCreditPence={teamCreditPence}
+          teamCard={teamCard}
           savedCard={savedCard}
           forceCardEntry={forceCardEntry}
           working={booking}
           error={error}
           onCancel={() => { if (!booking) { setPendingSlot(null); setError(null); setForceCardEntry(false); } }}
-          onPayCredit={() => completeBooking("credit")}
+          onPayTeamCard={() => completeBooking("team_card")}
           onPaySavedCard={() => completeBooking("saved_card")}
           onCardPaid={(intentId, stripeAccountId) => completeBooking("card", intentId, stripeAccountId)}
           onError={(msg) => setError(msg || null)}
-          onTopUp={(shortfallPence) => setTopUpShortfall(shortfallPence)}
-        />
-      )}
-
-      {/* Top up team credit mid-booking — the payment modal stays mounted behind
-          it so the captain lands back on Confirm & pay with the new balance. */}
-      {topUpShortfall !== null && team && user && (
-        <TopUpModal
-          teamId={team.id}
-          userId={user.id}
-          currentPence={teamCreditPence ?? 0}
-          suggestedPence={topUpShortfall}
-          onClose={() => setTopUpShortfall(null)}
-          onSuccess={async () => {
-            const { data: credit } = await supabase.from("team_credits")
-              .select("balance_pence, reserved_pence").eq("team_id", team.id).maybeSingle();
-            setTeamCreditPence(credit ? credit.balance_pence - (credit.reserved_pence ?? 0) : 0);
-            setTopUpShortfall(null);
-          }}
         />
       )}
 
