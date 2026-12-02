@@ -84,6 +84,18 @@ export type BankAccountDetails = {
   needsAttention: boolean;
 };
 
+/** A venue's payout account, as the venue portal's Payouts tab shows it (/api/connect/account-status). */
+export type VenuePayoutStatus = {
+  connected: boolean;
+  /** Stripe's questions have been answered (it may still be checking). */
+  submitted: boolean;
+  /** Can take card bookings — they are charged on this account. */
+  ready: boolean;
+  payoutsEnabled: boolean;
+  details: BankAccountDetails | null;
+  dashboardUrl?: string;
+};
+
 /** "Monzo Bank ••0796" — Stripe names banks in capitals, "LIMITED" and all. */
 export function bankLabel(b: { bankName: string | null; last4: string | null } | null | undefined): string {
   if (!b?.last4) return "Bank account";

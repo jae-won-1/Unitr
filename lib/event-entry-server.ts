@@ -5,6 +5,7 @@ import { seedAvailabilityFromPoll, squadPlayerIds } from "@/lib/event-availabili
 import { teamCategoryRefusal } from "@/lib/gender-entry";
 import { feeOnTop } from "@/lib/payment-fee";
 import { loadFinanceAccount } from "@/lib/team-finance-server";
+import { venueAccountForPitch } from "@/lib/venue-account";
 
 // Entering an event, paid by card — the linked-finance half of
 // /api/tournaments/join (docs/PAYMENT_PIVOT.md, step 2). Server only.
@@ -121,13 +122,11 @@ export async function priceEventEntry(openMatchId: string, teamId: string): Prom
       destination = account.stripe_account_id;
     }
   } else if (buyInPence > 0) {
-    const { data: pitch } = event.pitch_id
-      ? await adminSupabase.from("pitches").select("stripe_account_id, payouts_enabled").eq("id", event.pitch_id).maybeSingle()
-      : { data: null };
-    if (!pitch?.stripe_account_id || !pitch.payouts_enabled) {
+    const { account } = event.pitch_id ? await venueAccountForPitch(event.pitch_id) : { account: null };
+    if (!account?.stripeAccountId || !account.payoutsEnabled) {
       return refuse("This venue isn't set up to take card payments yet.");
     }
-    destination = pitch.stripe_account_id as string;
+    destination = account.stripeAccountId;
   }
 
   const feePence = feeOnTop(buyInPence);

@@ -6,11 +6,10 @@ import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-
 import { supabase } from "@/lib/supabase";
 import { loadOwnCard } from "@/lib/own-card";
 import { loadPitchDay, type DaySlot } from "@/lib/pitch-day";
-import { stripePromise, cardElementOptions } from "@/lib/stripe-client";
+import { stripeForAccount, cardElementOptions } from "@/lib/stripe-client";
 import { useAuth } from "@/contexts/AuthContext";
 import { DatePicker, TimePicker } from "@/components/DateTimePickers";
 import TopUpModal from "@/components/TopUpModal";
-import { useSaveCardTickbox } from "@/components/SaveCardPrompt";
 import { loadLedTeam } from "@/lib/team-leadership";
 import { authedPost } from "@/lib/authed-fetch";
 import { feeOn, UNITER_FEE_ENABLED, UNITER_FEE_LABEL, UNITER_FEE_RATE } from "@/lib/uniter-fee";
@@ -66,9 +65,8 @@ function Stars({ rating }: { rating: number }) {
 // ── Card form (must live inside <Elements>) ───────────────────
 // Collects card details and confirms the PaymentIntent. On success it hands
 // the intent id back up so the parent can finalise the booking.
-function CardBookingForm({ totalPence, clientSecret, working, saveCardSlot, onPaid, onError }: {
+function CardBookingForm({ totalPence, clientSecret, working, onPaid, onError }: {
   totalPence: number; clientSecret: string; working: boolean;
-  saveCardSlot?: ReactNode;
   onPaid: (intentId: string) => void; onError: (msg: string) => void;
 }) {
   const stripe = useStripe();
@@ -83,9 +81,11 @@ function CardBookingForm({ totalPence, clientSecret, working, saveCardSlot, onPa
     // after this resolves. If the tab dies mid-3DS the charge can be recovered
     // but that write cannot, so ResumePaymentBanner says exactly that instead
     // of reporting a booking that doesn't exist.
+    // remember: false — the intent lives on the venue's account, which the
+    // app-wide resume banner (on Uniter's account) can't look up.
     const { error, paymentIntent } = await confirmCardPayment({
       stripe, elements, clientSecret, kind: "booking",
-      amountPence: totalPence, label: "Pitch booking",
+      amountPence: totalPence, label: "Pitch booking", remember: false,
     });
     if (error) { onError(error.message ?? "Payment failed. Please try again."); setPaying(false); return; }
     if (paymentIntent?.status === "succeeded" || paymentIntent?.status === "processing") {
@@ -101,7 +101,6 @@ function CardBookingForm({ totalPence, clientSecret, working, saveCardSlot, onPa
   return (
     <div className="space-y-4">
       <PaymentElement options={cardElementOptions} />
-      {saveCardSlot}
       <button onClick={handlePay} disabled={busy || !stripe}
         className="w-full py-3 rounded-btn bg-accent text-white font-bold text-sm disabled:opacity-50 flex items-center justify-center gap-2">
         {busy
@@ -145,16 +144,15 @@ function PaySavedCardInline({ totalPence, savedCard, working, onPay, onUseDiffer
 // ── Confirm & Pay for a booking ───────────────────────────────
 // Captains choose team credit or card; everyone else pays by card only.
 // Only the pitch fee is debited from credit; card payments add the 5% fee.
-function BookingPaymentModal({ pitch, date, time, isCaptain, teamCreditPence, savedCard, forceCardEntry, working, error, saveCardSlot, onCancel, onPayCredit, onPaySavedCard, onCardPaid, onError, onTopUp }: {
+function BookingPaymentModal({ pitch, date, time, isCaptain, teamCreditPence, savedCard, forceCardEntry, working, error, onCancel, onPayCredit, onPaySavedCard, onCardPaid, onError, onTopUp }: {
   pitch: Pitch; date: string; time: string;
   isCaptain: boolean; teamCreditPence: number | null; savedCard: SavedCard | null;
   forceCardEntry: boolean;
   working: boolean; error: string | null;
-  saveCardSlot?: ReactNode;
   onCancel: () => void;
   onPayCredit: () => void;
   onPaySavedCard: () => void;
-  onCardPaid: (intentId: string) => void;
+  onCardPaid: (intentId: string, stripeAccountId: string) => void;
   onError: (msg: string) => void;
   onTopUp: (shortfallPence: number) => void;
 }) {
@@ -167,6 +165,8 @@ function BookingPaymentModal({ pitch, date, time, isCaptain, teamCreditPence, sa
   const [method, setMethod] = useState<"credit" | "card">(creditOk ? "credit" : "card");
   const [useManualEntry, setUseManualEntry] = useState(false);
   const [clientSecret, setClientSecret] = useState<string | null>(null);
+  // The venue's Stripe account the intent lives on — Stripe.js must be told.
+  const [venueAccount, setVenueAccount] = useState<string | null>(null);
   const [loadingSecret, setLoadingSecret] = useState(false);
 
   const showSavedCard = method === "card" && savedCard && !useManualEntry && !forceCardEntry;
@@ -179,7 +179,10 @@ function BookingPaymentModal({ pitch, date, time, isCaptain, teamCreditPence, sa
     // and hour, so the payment can only ever pay for this booking.
     authedPost("/api/book/pitch", { method: "intent", pitchId: pitch.id, date, time })
       .then((r) => r.json())
-      .then((d) => { if (d.clientSecret) setClientSecret(d.clientSecret); else onError(d.error ?? "Could not start card payment."); })
+      .then((d) => {
+        if (d.clientSecret && d.stripeAccountId) { setVenueAccount(d.stripeAccountId); setClientSecret(d.clientSecret); }
+        else onError(d.error ?? "Could not start card payment.");
+      })
       .catch(() => onError("Could not reach the payment service."))
       .finally(() => setLoadingSecret(false));
   }, [method, showSavedCard, clientSecret, loadingSecret, pitch.id, date, time, onError]);
@@ -273,13 +276,16 @@ function BookingPaymentModal({ pitch, date, time, isCaptain, teamCreditPence, sa
             onPay={onPaySavedCard}
             onUseDifferentCard={() => setUseManualEntry(true)}
           />
-        ) : loadingSecret || !clientSecret ? (
-          <div className="flex items-center justify-center py-8">
-            <div className="w-5 h-5 rounded-full border-2 border-accent border-t-transparent animate-spin" />
-          </div>
+        ) : loadingSecret || !clientSecret || !venueAccount ? (
+          error ? null : (
+            <div className="flex items-center justify-center py-8">
+              <div className="w-5 h-5 rounded-full border-2 border-accent border-t-transparent animate-spin" />
+            </div>
+          )
         ) : (
-          <Elements stripe={stripePromise} options={{ clientSecret, appearance: { theme: "night", variables: { colorPrimary: "#0E7A3C", colorBackground: "#1a1a1a", colorText: "#ffffff", borderRadius: "12px" } } }}>
-            <CardBookingForm totalPence={cardTotalPence} clientSecret={clientSecret} working={working} saveCardSlot={saveCardSlot} onPaid={onCardPaid} onError={onError} />
+          <Elements stripe={stripeForAccount(venueAccount)} options={{ clientSecret, appearance: { theme: "night", variables: { colorPrimary: "#0E7A3C", colorBackground: "#1a1a1a", colorText: "#ffffff", borderRadius: "12px" } } }}>
+            <CardBookingForm totalPence={cardTotalPence} clientSecret={clientSecret} working={working}
+              onPaid={(intentId) => onCardPaid(intentId, venueAccount)} onError={onError} />
           </Elements>
         )}
       </div>
@@ -342,7 +348,8 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
   const isCaptain = team !== null;
   // Card already on file — lets any card payment skip manual entry.
   const [savedCard, setSavedCard] = useState<SavedCard | null>(null);
-  const saveCard = useSaveCardTickbox(user?.id);
+  // No "save this card" here: a booking is paid on the venue's own Stripe
+  // account, and a card saved there would be the venue's, not the payer's.
 
   // Filters — pre-fill from the captain's chosen posting slot when the Book tab
   // is opened via "lock in a pitch first"; otherwise default the date to today
@@ -458,7 +465,7 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
       ? { ...prev, [pitchId]: prev[pitchId].map((s) => s.time === time ? { ...s, status: "booked" } : s) }
       : prev);
 
-  const completeBooking = async (method: "credit" | "saved_card" | "card", intentId?: string) => {
+  const completeBooking = async (method: "credit" | "saved_card" | "card", intentId?: string, stripeAccountId?: string) => {
     if (!pendingSlot) return;
     const { pitch, date, time } = pendingSlot;
     if (!user) { setError("You must be signed in to book."); setPendingSlot(null); return; }
@@ -469,6 +476,8 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
       method, pitchId: pitch.id, date, time,
       teamId: team?.id ?? null,
       paymentIntentId: intentId ?? null,
+      // The venue's account the card payment was made on.
+      stripeAccountId: stripeAccountId ?? null,
       autoPost: Boolean(autoPost && team),
     }).catch(() => null);
     const d = res ? await res.json().catch(() => null) : null;
@@ -478,6 +487,7 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
       if (d?.code === "REQUIRES_ACTION") { setForceCardEntry(true); setError(d.error); return; }
       if (d?.code === "SLOT_TAKEN") { markTaken(pitch.id, time); setPendingSlot(null); setError(d.error); return; }
       if (d?.code === "SHORTFALL") { setError("Not enough team credit. Top up in My Team."); return; }
+      if (d?.code === "VENUE_NOT_READY") { setError(d.error); return; }
       setError(d?.error ?? "Couldn't complete the booking. Please try again.");
       return;
     }
@@ -487,9 +497,6 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
     markTaken(pitch.id, time);
     setPendingSlot(null);
     setForceCardEntry(false);
-    // Card-form path only — a saved card is already saved, and credit never
-    // touched a card. commit() is a no-op unless the payer ticked the box.
-    if (method === "card") await saveCard.commit(intentId);
     setBookedInfo({ pitch, date, time, posted: Boolean(d.posted) });
   };
 
@@ -694,11 +701,10 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
           forceCardEntry={forceCardEntry}
           working={booking}
           error={error}
-          saveCardSlot={saveCard.checkbox}
           onCancel={() => { if (!booking) { setPendingSlot(null); setError(null); setForceCardEntry(false); } }}
           onPayCredit={() => completeBooking("credit")}
           onPaySavedCard={() => completeBooking("saved_card")}
-          onCardPaid={(intentId) => completeBooking("card", intentId)}
+          onCardPaid={(intentId, stripeAccountId) => completeBooking("card", intentId, stripeAccountId)}
           onError={(msg) => setError(msg || null)}
           onTopUp={(shortfallPence) => setTopUpShortfall(shortfallPence)}
         />
