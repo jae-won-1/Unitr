@@ -6,7 +6,7 @@ import { refundEventEntryToCard } from "@/lib/event-entry-server";
 
 // Where a returned buy-in lands: team credit, or — on linked finance, where
 // there is no credit — the card that paid (lib/event-entry-server.ts).
-const BACK_TO = LINKED_FINANCE ? "has been refunded to the card that paid" : "is back in your team credit";
+const BACK_TO = "has been refunded to the card that paid";
 
 // Take one of Uniter's own hosted events off the feed.
 //
@@ -99,36 +99,31 @@ export async function POST(req: NextRequest) {
     const refundByTeam = new Map<string, number>();
 
     for (const entry of entered ?? []) {
-      // Linked finance: each entry was a card payment and goes back to that
-      // card. Idempotent on the payment, so a repeated take-down pays nobody twice.
-      if (LINKED_FINANCE) {
-        try {
-          const pence = await refundEventEntryToCard(entry.team_id as string, openMatchId, callerId);
-          refundByTeam.set(entry.team_id as string, pence);
-          if (pence > 0) { refundedPence += pence; refundedTeams += 1; }
-        } catch (err) {
-          refundError = "Event taken down, but at least one entry couldn't be refunded to its card — check Stripe.";
-          console.error("take-down card refund failed:", (err as Error).message);
-        }
-        continue;
+      const teamId = entry.team_id as string;
+      // Uniter's events are paid by team card (user, 2 Dec), so the buy-in goes
+      // back to that card. Idempotent on the payment, so a repeated take-down
+      // pays nobody twice.
+      let pence = 0;
+      try {
+        pence += await refundEventEntryToCard(teamId, openMatchId, callerId);
+      } catch (err) {
+        refundError = "Event taken down, but at least one entry couldn't be refunded to its card — check Stripe.";
+        console.error("take-down card refund failed:", (err as Error).message);
       }
+      // An entry from before that, paid from team credit, goes back to the
+      // credit. Reads what was actually paid off the ledger, so it is 0 for a
+      // card entry, and idempotent.
       const { data: amount, error: refErr } = await adminSupabase.rpc("refund_event_buyin", {
-        p_team_id: entry.team_id,
+        p_team_id: teamId,
         p_open_match_id: openMatchId,
         p_actor_id: callerId,
       });
-      if (refErr) {
-        // 42883: the function isn't there (migration not run). The event is
-        // already down, which is the urgent half — report the money as still
-        // owed instead of pretending it moved.
-        refundError = refErr.code === "42883"
-          ? "Event taken down, but buy-ins weren't refunded — run supabase_event_takedown.sql in Supabase."
-          : "Event taken down, but at least one buy-in couldn't be refunded — check the credit ledger.";
+      if (refErr && refErr.code !== "42883") {
+        refundError = "Event taken down, but at least one credit buy-in couldn't be refunded — check the credit ledger.";
         console.error("refund_event_buyin failed:", refErr.message);
-        continue;
       }
-      const pence = Number(amount ?? 0);
-      refundByTeam.set(entry.team_id as string, pence);
+      pence += refErr ? 0 : Number(amount ?? 0);
+      refundByTeam.set(teamId, pence);
       if (pence > 0) { refundedPence += pence; refundedTeams += 1; }
     }
 

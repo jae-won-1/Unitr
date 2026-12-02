@@ -997,6 +997,7 @@ export default function TournamentDetailPage() {
             joinedCount: teams.length,
             organiserName: t.organiser_team_name ?? t.organiser_admin_name ?? t.pitch_name,
             inviteDiscountPence,
+            uniterHosted: Boolean(t.organiser_admin_id),
           }}
           myTeamId={myTeamId}
           myTeamName={myTeamName}

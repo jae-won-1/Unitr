@@ -21,8 +21,10 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   show at once (`afterAction`); a greyed Pay button says why. Both apps.
 - **Venues**: Settings → Payouts is `components/VenuePayoutPanel.tsx`, same
   shape. Card bookings are direct charges on the venue's account
-  (`/api/book/pitch`, web `BookPitchPanel`, phone `book-pitch-sheet`); credit
-  bookings still transfer. Accounts per mode in `venue_payout_accounts` —
+  (`/api/book/pitch`, web `BookPitchPanel`, phone `book-pitch-sheet`), paid by
+  the payer's card or the team card — team credit is gone from booking, and
+  `/play/create-tournament` pays its block with the team card. Uniter's own
+  events are always entered by team card, refunded to it on take-down / kick. Accounts per mode in `venue_payout_accounts` —
   **the user must run `supabase_venue_payout_accounts.sql`**.
 - **Preview mode**: `CLAUDE.md` → Preview mode, setup in `docs/PREVIEW_MODE.md`
   (a second Vercel project, test webhooks, `UNITR_PREVIEW` / `PREVIEW_TESTERS`).

@@ -7,7 +7,7 @@ import { refundEventEntryToCard } from "@/lib/event-entry-server";
 
 // Where a returned buy-in lands: team credit, or — on linked finance, where
 // there is no credit — the card that paid (lib/event-entry-server.ts).
-const BACK_TO = LINKED_FINANCE ? "has been refunded to the card that paid" : "is back in your team credit";
+const BACK_TO = "has been refunded to the card that paid";
 
 // Remove ONE team from one of Uniter's own hosted events, and give it its
 // buy-in back.
@@ -91,41 +91,31 @@ export async function POST(req: NextRequest) {
     // card. Same order and same promise — refund first, idempotent, and a
     // failure leaves the team entered.
     let cardRefundPence = 0;
-    if (LINKED_FINANCE) {
-      try {
-        cardRefundPence = await refundEventEntryToCard(teamId, openMatchId, callerId);
-      } catch (err) {
-        console.error("kick-team card refund failed:", (err as Error).message);
-        return NextResponse.json(
-          { error: "Couldn't refund that team's entry to their card, so they haven't been removed — check Stripe." },
-          { status: 500 },
-        );
-      }
-    }
-    const { data: amount, error: refErr } = LINKED_FINANCE
-      ? { data: cardRefundPence, error: null }
-      : await adminSupabase.rpc("refund_event_buyin", {
-          p_team_id: teamId,
-          p_open_match_id: openMatchId,
-          p_actor_id: callerId,
-        });
-    if (refErr) {
-      // 42883: the function isn't there (migration not run). Nothing has moved
-      // yet, so refuse outright rather than removing a team whose money we
-      // can't return.
-      if (refErr.code === "42883") {
-        return NextResponse.json(
-          { error: "Run supabase_event_takedown.sql in Supabase first — it holds the buy-in refund." },
-          { status: 409 },
-        );
-      }
-      console.error("refund_event_buyin failed:", refErr.message);
+    try {
+      cardRefundPence = await refundEventEntryToCard(teamId, openMatchId, callerId);
+    } catch (err) {
+      console.error("kick-team card refund failed:", (err as Error).message);
       return NextResponse.json(
-        { error: "Couldn't refund that team's buy-in, so they haven't been removed — check the credit ledger." },
+        { error: "Couldn't refund that team's entry to their card, so they haven't been removed — check Stripe." },
         { status: 500 },
       );
     }
-    const refundedPence = Number(amount ?? 0);
+    // An entry from before the team card, paid from team credit, goes back to
+    // the credit (0 for a card entry; idempotent).
+    const { data: creditBack, error: refErr } = await adminSupabase.rpc("refund_event_buyin", {
+      p_team_id: teamId,
+      p_open_match_id: openMatchId,
+      p_actor_id: callerId,
+    });
+    if (refErr && refErr.code !== "42883") {
+      console.error("refund_event_buyin failed:", refErr.message);
+      return NextResponse.json(
+        { error: "Couldn't refund that team's credit buy-in, so they haven't been removed — check the credit ledger." },
+        { status: 500 },
+      );
+    }
+    const amount = cardRefundPence + (refErr ? 0 : Number(creditBack ?? 0));
+    const refundedPence = amount;
 
     // ── Take the entry out ──
     const { error: delErr } = await adminSupabase
