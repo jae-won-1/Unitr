@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { seedAvailabilityFromPoll } from "@/lib/event-availability";
 import { getCallerId, isTeamLeader, forbidden, unauthorized } from "@/lib/api-auth";
+import { refuseCreditInTestMode } from "@/lib/preview-mode";
 import { feeOn } from "@/lib/uniter-fee";
 import { payVenue } from "@/lib/venue-payout";
 import { securedBookingPence } from "@/lib/secured-booking";
@@ -53,6 +54,9 @@ export async function POST(req: NextRequest) {
   try {
     const userId = await getCallerId(req);
     if (!userId) return unauthorized();
+    // Accepting spends team credit, which a test-key server must not touch.
+    const preview = refuseCreditInTestMode();
+    if (preview) return preview;
 
     const { postId, pitchOptionId, teamId } = await req.json();
     if (!postId || !pitchOptionId || !teamId) {

@@ -4,6 +4,7 @@ import "./globals.css";
 import BottomNav from "@/components/BottomNav";
 import TopBar from "@/components/TopBar";
 import ResumePaymentBanner from "@/components/ResumePaymentBanner";
+import PreviewBanner from "@/components/PreviewBanner";
 import ProfileGate from "@/components/ProfileGate";
 import GenderPrompt from "@/components/GenderPrompt";
 import { RoleProvider } from "@/contexts/RoleContext";
@@ -58,6 +59,8 @@ export default function RootLayout({
         <AuthProvider>
           <RoleProvider>
             <TopBar />
+            {/* Test keys (preview site, local dev): says so on every page. */}
+            <PreviewBanner />
             {/* Sends a signed-in account that never finished signing up back
                 to /welcome — see components/ProfileGate. Renders nothing. */}
             <ProfileGate />
