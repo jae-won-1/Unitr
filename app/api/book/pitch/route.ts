@@ -4,7 +4,7 @@ import { stripe } from "@/lib/stripe";
 import { getCaller, isTeamLeader, forbidden, unauthorized } from "@/lib/api-auth";
 import { paymentRateLimit } from "@/lib/rate-limit";
 import { venueAccountForPitch } from "@/lib/venue-account";
-import { loadTeamCard, TeamCardTableMissing } from "@/lib/team-card-server";
+import { chargeTeamCard } from "@/lib/team-card-server";
 import { feeOn } from "@/lib/uniter-fee";
 import { isKickoffPast } from "@/lib/match-dates";
 import { pitchFormatFor } from "@/lib/formations";
@@ -217,45 +217,24 @@ export async function POST(req: NextRequest) {
     // present. If the bank wants an approval the payment is dropped and the
     // leader is pointed at the card form, which can take one.
     if (method === "team_card") {
-      let card;
-      try {
-        card = await loadTeamCard(teamId!);
-      } catch (e) {
-        if (e instanceof TeamCardTableMissing) {
-          return fail(503, "NO_TEAM_CARD", "The team card isn't set up on this database yet — run supabase_team_card.sql.");
+      const charged = await chargeTeamCard({
+        teamId: teamId!,
+        amountPence: totalPence,
+        applicationFeePence: uniterFeePence,
+        stripeAccount: venueAccountId,
+        metadata: Object.fromEntries(Object.entries(metadata).map(([k, v]) => [k, String(v)])),
+        description,
+      });
+      if (!charged.ok) {
+        if (charged.code === "NO_TEAM_CARD") {
+          return fail(409, "NO_TEAM_CARD", "Your team hasn't saved a team card yet. Add one in Team finance, or pay by card.");
         }
-        throw e;
-      }
-      if (!card?.stripe_payment_method_id) {
-        return fail(409, "NO_TEAM_CARD", "Your team hasn't saved a team card yet. Add one in Team finance, or pay by card.");
-      }
-      try {
-        const copy = await stripe.paymentMethods.create({
-          customer: card.stripe_customer_id,
-          payment_method: card.stripe_payment_method_id,
-        }, onVenue);
-        const pi = await stripe.paymentIntents.create({
-          amount: totalPence,
-          currency: "gbp",
-          payment_method: copy.id,
-          payment_method_types: ["card"],
-          confirm: true,
-          ...applicationFee,
-          metadata: { ...metadata, paidWith: "team_card" },
-          description,
-        }, onVenue);
-        if (pi.status !== "succeeded") {
-          await stripe.paymentIntents.cancel(pi.id, {}, onVenue).catch(() => {});
+        if (charged.code === "REQUIRES_ACTION") {
           return fail(402, "REQUIRES_ACTION", "The team card's bank wants to approve this payment — pay by card instead.");
         }
-        intentId = pi.id;
-      } catch (err) {
-        const e = err as { code?: string; message?: string };
-        if (e.code === "authentication_required") {
-          return fail(402, "REQUIRES_ACTION", "The team card's bank wants to approve this payment — pay by card instead.");
-        }
-        return NextResponse.json({ error: e.message ?? "The team card was declined." }, { status: 402 });
+        return NextResponse.json({ error: charged.error }, { status: 402 });
       }
+      intentId = charged.intent.id;
     }
 
     // ── saved_card: charge the card on file, off-session ──

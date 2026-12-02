@@ -6,7 +6,8 @@ import type { TeamCard } from "@/lib/team-finance";
 
 // The team card — server half (supabase_team_card.sql). A card a leader saves
 // on a Stripe customer that belongs to the team, used to pay for the team's
-// event entries (lib/event-entry-server.ts).
+// event entries (lib/event-entry-server.ts), pitch bookings (/api/book/pitch)
+// and friendlies (/api/challenges/accept) — chargeTeamCard below.
 
 export type TeamCardRow = {
   team_id: string;
@@ -108,6 +109,101 @@ export async function detachAllTeamCards(customerId: string): Promise<void> {
       // Already gone is what we wanted.
       if (err.code !== "resource_missing" && !/not attached/i.test(err.message ?? "")) throw e;
     }
+  }
+}
+
+export type TeamCardCharge =
+  | { ok: true; intent: Stripe.PaymentIntent }
+  | {
+      ok: false;
+      code: "NO_TEAM_CARD" | "REQUIRES_ACTION" | "DECLINED";
+      error: string;
+      /** REQUIRES_ACTION with `allowAction`: the open intent the app finishes. */
+      intent?: Stripe.PaymentIntent;
+    };
+
+/**
+ * Charge the team card — the one way a team pays for anything (user, 2 Dec):
+ * pitch bookings, event entries and friendlies.
+ *
+ * `stripeAccount` names who is paid. With one, it is a DIRECT charge on that
+ * account (a venue's, or a host team's linked account): the card is copied
+ * onto it from the team's customer, the money is that account's from the
+ * start, and Uniter's fee is the application fee. Without one it is Uniter's
+ * own sale (Uniter's events).
+ *
+ * `offSession` when the team's leaders aren't the ones pressing the button
+ * (the posting team's half of a friendly): a bank that wants an approval then
+ * gets a REQUIRES_ACTION and nothing is charged. With a leader present and
+ * `allowAction`, a bank approval leaves the intent open for the app to finish
+ * (its client secret is on `intent`); without `allowAction` it is cancelled.
+ */
+export async function chargeTeamCard(opts: {
+  teamId: string;
+  amountPence: number;
+  /** Uniter's fee, out of a direct charge. Ignored for Uniter's own sale. */
+  applicationFeePence?: number;
+  stripeAccount: string | null;
+  offSession?: boolean;
+  allowAction?: boolean;
+  metadata: Record<string, string>;
+  description: string;
+  idempotencyKey?: string;
+}): Promise<TeamCardCharge> {
+  let card: TeamCardRow | null;
+  try {
+    card = await loadTeamCard(opts.teamId);
+  } catch (e) {
+    if (e instanceof TeamCardTableMissing) {
+      return { ok: false, code: "NO_TEAM_CARD", error: "The team card isn't set up on this database yet — run supabase_team_card.sql." };
+    }
+    throw e;
+  }
+  if (!card?.stripe_payment_method_id) {
+    return { ok: false, code: "NO_TEAM_CARD", error: "No team card saved. A captain or co-captain adds one in Team finance." };
+  }
+
+  const onAccount = opts.stripeAccount ? { stripeAccount: opts.stripeAccount } : undefined;
+  const fee = opts.stripeAccount && (opts.applicationFeePence ?? 0) > 0
+    ? { application_fee_amount: opts.applicationFeePence } : {};
+  const approval = "The team card's bank wants to approve this payment.";
+  try {
+    // A direct charge needs its own copy of the card on the paid account; a
+    // copy has no customer there, so the intent names none.
+    const paymentMethod = opts.stripeAccount
+      ? (await stripe.paymentMethods.create(
+          { customer: card.stripe_customer_id, payment_method: card.stripe_payment_method_id },
+          onAccount,
+        )).id
+      : card.stripe_payment_method_id;
+    const intent = await stripe.paymentIntents.create({
+      amount: opts.amountPence,
+      currency: "gbp",
+      payment_method: paymentMethod,
+      ...(opts.stripeAccount ? {} : { customer: card.stripe_customer_id }),
+      payment_method_types: ["card"],
+      confirm: true,
+      ...(opts.offSession ? { off_session: true } : {}),
+      ...fee,
+      metadata: { ...opts.metadata, paidWith: "team_card" },
+      description: opts.description,
+    }, { ...(onAccount ?? {}), ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}) });
+
+    if (intent.status === "succeeded" || intent.status === "processing") return { ok: true, intent };
+    if (intent.status === "requires_action" && opts.allowAction && !opts.offSession) {
+      return { ok: false, code: "REQUIRES_ACTION", error: approval, intent };
+    }
+    await stripe.paymentIntents.cancel(intent.id, {}, onAccount).catch(() => {});
+    return intent.status === "requires_action"
+      ? { ok: false, code: "REQUIRES_ACTION", error: approval }
+      : { ok: false, code: "DECLINED", error: "The team card couldn't be charged. Check it in Team finance." };
+  } catch (err) {
+    const e = err as { code?: string; message?: string; type?: string };
+    if (e.code === "authentication_required") return { ok: false, code: "REQUIRES_ACTION", error: approval };
+    if (e.type === "StripeCardError" || e.code === "card_declined" || e.code === "expired_card") {
+      return { ok: false, code: "DECLINED", error: `The team card was declined${e.message ? `: ${e.message}` : "."} Check it, or replace it in Team finance.` };
+    }
+    throw err;
   }
 }
 

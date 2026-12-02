@@ -1,31 +1,26 @@
 "use client";
 
 import { useState } from "react";
-import { authedPost } from "@/lib/authed-fetch";
-import { LINKED_FINANCE } from "@/lib/finance-mode";
-import { stripePromise } from "@/lib/stripe-client";
+import { stripeForAccount, stripePromise } from "@/lib/stripe-client";
 import { resumeIntent } from "@/lib/confirm-payment";
 import { finishEntry, payEntry, quoteEntry, type EntryAnswer, type EntryTotals } from "@/lib/event-entry";
 import { cardLabel } from "@/lib/team-finance";
 import { useAuth } from "@/contexts/AuthContext";
-import { supabase } from "@/lib/supabase";
 import { fmtKickoff } from "@/lib/match-dates";
-import TopUpModal from "@/components/TopUpModal";
 
 // The buy-in sheet for entering a tournament. Lived inside the old /play page;
 // it moved out when Play was split so both the Home feed and the tournament
 // detail page can raise the same flow.
 //
-// The buy-in comes out of team credit server-side (/api/tournaments/join) —
-// this sheet only confirms and reports. The route re-applies any invitation
-// discount authoritatively; the discount here just keeps the UI in sync.
-//
-// On linked finance (lib/finance-mode.ts) there is no credit: the buy-in is
-// charged to the TEAM CARD a leader saved in Team finance. The sheet asks the
-// route for the price first (nothing charged), shows the total with the fee
-// and the card, and only then charges it. If the bank wants an approval, the
-// leader gives it here (resumeIntent) and a last call records the entry; the
-// Stripe webhook records it too, so a tab lost mid-approval still ends entered.
+// The buy-in is charged to the TEAM CARD a leader saved in Team finance — for
+// every event, with no team credit (user, 2 Dec). The sheet asks the route
+// (/api/tournaments/join) for the price first (nothing charged), shows the
+// total with the fee and the card, and only then charges it. The route
+// re-applies any invitation discount authoritatively; the discount here just
+// keeps the UI in sync. If the bank wants an approval, the leader gives it here
+// (resumeIntent, on the host's Stripe account when it is a venue's or a team's
+// event) and a last call records the entry; the Stripe webhook records it too,
+// so a tab lost mid-approval still ends entered.
 
 const gbp = (pence: number) => `£${(pence / 100).toFixed(2)}`;
 
@@ -44,7 +39,7 @@ export type EnterTournamentTarget = {
   // back to the pitch.
   organiserName: string;
   inviteDiscountPence: number;
-  // Uniter's own event: always paid by team card, whatever the finance switch says.
+  // Uniter's own event.
   uniterHosted?: boolean;
 };
 
@@ -65,69 +60,30 @@ export default function EnterTournamentPanel({
   const [saving, setSaving] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [transferFailed, setTransferFailed] = useState(false);
-  // Set when the buy-in is refused for want of credit, so the shortfall can be
-  // topped up right here rather than sending the captain off to My Team and back.
-  const [shortfall, setShortfall] = useState<{ shortfallPence: number; balancePence: number } | null>(null);
-  const [topUpOpen, setTopUpOpen] = useState(false);
-  // Linked finance: the price on the team card, and what it was charged.
+  // The price on the team card, and what it was charged.
   const [quote, setQuote] = useState<CardQuote | null>(null);
   const [needsCard, setNeedsCard] = useState(false);
   const [paidPence, setPaidPence] = useState<number | null>(null);
   const [processing, setProcessing] = useState(false);
 
   const buyIn = Math.max(0, t.pricePerTeamPence - t.inviteDiscountPence);
-  // The team card, not credit: on linked finance, and for Uniter's own events always.
-  const byCard = LINKED_FINANCE || Boolean(t.uniterHosted);
 
   const handleJoin = async () => {
     if (!user || !myTeamId) { setError("You need to be a captain or co-captain to enter a tournament."); return; }
     setSaving(true);
     setError(null);
-    setShortfall(null);
 
-    // Linked finance: price it on the team card first; nothing is charged.
-    if (byCard) {
-      setNeedsCard(false);
-      const answer = await quoteEntry({ openMatchId: t.id, teamId: myTeamId, teamName: myTeamName });
-      setSaving(false);
-      if (answer.kind === "quote") {
-        // A free entry has nothing to confirm — just enter.
-        if (answer.totals.totalPence <= 0) { await payByTeamCard(); return; }
-        setQuote({ totals: answer.totals, card: answer.card });
-      } else {
-        handleCardAnswer(answer);
-      }
-      return;
-    }
-
-    const res = await authedPost("/api/tournaments/join", {
-      openMatchId: t.id, teamId: myTeamId, teamName: myTeamName,
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setSaving(false);
-      if (data.error === "INSUFFICIENT_CREDIT") {
-        const available = typeof data.available === "number" ? data.available : 0;
-        const shortPence = Math.max(0, buyIn - available);
-        // The top-up modal prices the new balance off the raw balance, so read
-        // the row rather than reusing `available` (which is net of holds).
-        const { data: credit } = await supabase
-          .from("team_credits").select("balance_pence").eq("team_id", myTeamId).maybeSingle();
-        setShortfall({ shortfallPence: shortPence, balancePence: credit?.balance_pence ?? available });
-        setError(`Your team needs to top up — entering costs £${(buyIn / 100).toFixed(2)} in available credit, £${(shortPence / 100).toFixed(2)} short.`);
-      } else {
-        setError(data.error ?? "Couldn't enter the tournament. Please try again.");
-      }
-      return;
-    }
-
-    // The venue payout (venue-hosted tournaments only) happens server-side in
-    // the join route. Surface a non-blocking warning if it failed — the team is
-    // still entered and their credit was already debited.
-    setTransferFailed(data.transferStatus === "failed");
+    // Price it on the team card first; nothing is charged.
+    setNeedsCard(false);
+    const answer = await quoteEntry({ openMatchId: t.id, teamId: myTeamId, teamName: myTeamName });
     setSaving(false);
-    setConfirmed(true);
+    if (answer.kind === "quote") {
+      // A free entry has nothing to confirm — just enter.
+      if (answer.totals.totalPence <= 0) { await payByTeamCard(); return; }
+      setQuote({ totals: answer.totals, card: answer.card });
+    } else {
+      handleCardAnswer(answer);
+    }
   };
 
   // Every answer the card path can end on but "quote".
@@ -158,12 +114,14 @@ export default function EnterTournamentPanel({
       const answer = await payEntry(target);
       if (answer.kind !== "needs_action") { handleCardAnswer(answer); return; }
 
-      const stripe = await stripePromise;
+      // A venue's or a team's event is charged on the host's own account, so
+      // Stripe.js has to be pointed there to finish it.
+      const stripe = await (answer.stripeAccountId ? stripeForAccount(answer.stripeAccountId) : stripePromise);
       if (!stripe) { setError("Couldn't load the payment form. Try again."); return; }
       const result = await resumeIntent(stripe, answer.clientSecret);
       const status = result.paymentIntent?.status;
       if (status === "succeeded" || status === "processing") {
-        handleCardAnswer(await finishEntry(target, answer.paymentIntentId));
+        handleCardAnswer(await finishEntry(target, answer.paymentIntentId, answer.stripeAccountId));
       } else if (result.timedOut) {
         setError("Still waiting for your bank. If you approved it, your team will be entered shortly — don't pay again.");
       } else {
@@ -184,19 +142,12 @@ export default function EnterTournamentPanel({
           <p className="text-lg font-bold mb-1">You&apos;re in!</p>
           <p className="text-sm text-text-secondary mb-5">
             {myTeamName} has entered <span className="font-semibold text-text-primary">{t.title}</span>.{" "}
-            {byCard
-              ? (processing
-                  ? <>The payment is going through; the entry is confirmed the moment it lands.</>
-                  : paidPence && paidPence > 0
-                  ? <>{gbp(paidPence)} was paid with the team card. Ask your squad for their shares in Team finance → Settle match fees.</>
-                  : <>There was nothing to pay.</>)
-              : <>£{(buyIn / 100).toFixed(2)} was taken from your team credit and paid to {t.organiserName}. Your squad can settle their share afterwards from Team Credits.</>}
+            {processing
+              ? <>The payment is going through; the entry is confirmed the moment it lands.</>
+              : paidPence && paidPence > 0
+              ? <>{gbp(paidPence)} was paid with the team card. Ask your squad for their shares in Team finance → Settle match fees.</>
+              : <>There was nothing to pay.</>}
           </p>
-          {transferFailed && (
-            <p className="text-xs text-yellow-600 bg-yellow-500/10 border border-yellow-500/20 rounded-xl px-3 py-2 mb-5 text-left">
-              Your entry is confirmed and your credit was charged, but the payout to the venue didn&apos;t go through (likely a test-mode balance issue). It&apos;ll show as failed in the venue&apos;s reports.
-            </p>
-          )}
           <div className="flex flex-col gap-2">
             <a href={`/play/tournament/${t.id}`} className="w-full py-3 rounded-btn bg-accent text-white font-bold text-sm">View schedule &amp; referees</a>
             <button onClick={onJoined} className="w-full py-2.5 rounded-xl bg-surface border border-border text-sm font-semibold">Done</button>
@@ -239,7 +190,7 @@ export default function EnterTournamentPanel({
         </div>
 
         {quote ? (
-          // Linked finance: the price on the team card, confirmed before charging.
+          // The price on the team card, confirmed before charging.
           <div className="space-y-3">
             <div className="bg-panel border border-border rounded-btn px-4 py-3 text-xs space-y-1.5">
               <div className="flex justify-between text-text-secondary">
@@ -268,11 +219,8 @@ export default function EnterTournamentPanel({
         ) : (
         <>
         <p className="text-xs text-text-secondary mb-4">
-          {byCard
-            ? <>The buy-in is charged to your team card and paid to {t.organiserName} — the next step shows the
-                total with the service fee before anything is charged.</>
-            : <>The buy-in comes out of your team credit now and is paid to {t.organiserName}. Your players
-                each refill their share from the tournament page afterwards.</>}
+          The buy-in is charged to your team card and paid to {t.organiserName} — the next step shows the
+          total with the service fee before anything is charged.
         </p>
 
         {needsCard && error ? (
@@ -280,39 +228,19 @@ export default function EnterTournamentPanel({
             <p className="text-[11px] text-yellow-700 flex-1">{error}</p>
             <a href="/my-team/finance" className="shrink-0 px-3 py-2 rounded-btn bg-accent text-white font-bold text-xs">Team finance</a>
           </div>
-        ) : error && (shortfall ? (
-          <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-xl px-3 py-2.5 mb-3 flex items-center gap-3">
-            <p className="text-[11px] text-yellow-600 flex-1">{error}</p>
-            <button onClick={() => setTopUpOpen(true)}
-              className="shrink-0 px-3 py-2 rounded-btn bg-accent text-white font-bold text-xs">Top up now</button>
-          </div>
-        ) : (
+        ) : error && (
           <p className="text-xs text-red-600 mb-3">{error}</p>
-        ))}
+        )}
 
         <button onClick={handleJoin} disabled={saving || !myTeamId}
           className="w-full py-3 rounded-btn bg-accent text-white font-bold text-sm disabled:opacity-50">
-          {saving ? "Entering…" : byCard ? (buyIn > 0 ? "Continue" : "Enter") : `Pay £${(buyIn / 100).toFixed(2)} & Enter`}
+          {saving ? "Entering…" : buyIn > 0 ? "Continue" : "Enter"}
         </button>
         {!myTeamId && <p className="text-[11px] text-text-secondary text-center mt-2">Only a team’s captain or co-captain can enter a tournament.</p>}
         </>
         )}
       </div>
 
-      {/* Top up mid-entry — this sheet stays mounted behind it so the captain
-          lands back on the buy-in with the new balance. */}
-      {topUpOpen && shortfall && myTeamId && user && (
-        <div onClick={(e) => e.stopPropagation()}>
-          <TopUpModal
-            teamId={myTeamId}
-            userId={user.id}
-            currentPence={shortfall.balancePence}
-            suggestedPence={shortfall.shortfallPence}
-            onClose={() => setTopUpOpen(false)}
-            onSuccess={() => { setTopUpOpen(false); setShortfall(null); setError(null); }}
-          />
-        </div>
-      )}
     </div>
   );
 }

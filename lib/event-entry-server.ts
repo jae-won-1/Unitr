@@ -10,16 +10,16 @@ import { venueAccountForPitch } from "@/lib/venue-account";
 // Entering an event, paid by card — the linked-finance half of
 // /api/tournaments/join (docs/PAYMENT_PIVOT.md, step 2). Server only.
 //
-// On team credit the buy-in is debited from a balance Uniter holds. Here there
-// is no balance: a leader pays the buy-in by card as they enter, the fee is
-// added on top (lib/payment-fee.ts), and where the money goes is part of the
-// charge itself —
+// There is no team credit (user, 2 Dec): a leader pays the buy-in with the
+// TEAM CARD as they enter, the fee is added on top (lib/payment-fee.ts), and
+// who is paid is part of the charge itself —
 //
-//   Uniter's own event   an ordinary sale by Uniter; nothing is transferred
-//   a venue's event      the venue's Stripe account is the charge's destination
-//   a team's event       the host team's linked account is the destination
+//   Uniter's own event   an ordinary sale by Uniter
+//   a venue's event      a direct charge on the venue's own Stripe account
+//   a team's event       a direct charge on the host team's linked account
 //
-// so nothing rests with Uniter on anyone's behalf. Two steps, the shape
+// so nothing rests with Uniter on anyone's behalf: the host's money is the
+// host's from the start, and Uniter's fee is the application fee. Two steps, the shape
 // /api/book/pitch already uses: `priceEventEntry` checks the entry and prices
 // it for a PaymentIntent whose metadata names exactly this event and team;
 // `finalizeEventEntry` runs once that intent has succeeded — from the route
@@ -56,19 +56,40 @@ export type EntryPrice = {
   feePence: number;
   totalPence: number;
   host: EntryHost;
-  /** The Stripe account the buy-in is transferred to; null for Uniter's own event. */
-  destination: string | null;
+  /** The Stripe account the buy-in is charged on; null for Uniter's own event. */
+  payee: string | null;
 };
 
 export type EntryRefusal = { refusal: string; status: number };
 
 const refuse = (refusal: string, status = 409): EntryRefusal => ({ refusal, status });
 
-export function isRefusal(x: EntryPrice | EntryRefusal): x is EntryRefusal {
+export function isRefusal(x: object): x is EntryRefusal {
   return typeof (x as EntryRefusal).refusal === "string";
 }
 
-async function loadEvent(openMatchId: string): Promise<EventRow | null> {
+/**
+ * Who is paid for an entry to this event: the Stripe account the charge is
+ * made on, or null for Uniter's own event. A refusal when the host can't take
+ * card payments yet.
+ */
+export async function entryPayee(event: EventRow): Promise<{ payee: string | null } | EntryRefusal> {
+  if (event.organiser_admin_id) return { payee: null };
+  if (event.organiser_team_id) {
+    const account = await loadFinanceAccount(event.organiser_team_id);
+    if (!account?.transfers_active) {
+      return refuse("The host team hasn't linked a bank account yet, so it can't take entries by card.");
+    }
+    return { payee: account.stripe_account_id };
+  }
+  const { account } = event.pitch_id ? await venueAccountForPitch(event.pitch_id) : { account: null };
+  if (!account?.stripeAccountId || !account.chargesReady) {
+    return refuse("This venue isn't set up to take card payments yet.");
+  }
+  return { payee: account.stripeAccountId };
+}
+
+export async function loadEvent(openMatchId: string): Promise<EventRow | null> {
   const { data } = await adminSupabase
     .from("open_matches")
     .select("id, pitch_id, price_per_team_pence, max_teams, status, title, match_date, start_time, organiser_team_id, organiser_admin_id")
@@ -103,36 +124,23 @@ export async function priceEventEntry(openMatchId: string, teamId: string): Prom
   const buyInPence = Math.max(0, Math.round(event.price_per_team_pence ?? 0) - discount);
 
   // Who is being paid.
-  let host: EntryHost = "venue";
-  let destination: string | null = null;
-  if (event.organiser_admin_id) {
-    host = "admin";
-  } else if (event.organiser_team_id) {
-    host = "team";
-    if (event.organiser_team_id === teamId) {
-      // A host fielding its own team pays no buy-in; that entry is the
-      // enter_own_tournament RPC, not a purchase.
-      return refuse("Your team hosts this tournament — enter it from the tournament page.");
-    }
-    if (buyInPence > 0) {
-      const account = await loadFinanceAccount(event.organiser_team_id);
-      if (!account?.transfers_active) {
-        return refuse("The host team hasn't linked a bank account yet, so it can't take entries by card.");
-      }
-      destination = account.stripe_account_id;
-    }
-  } else if (buyInPence > 0) {
-    const { account } = event.pitch_id ? await venueAccountForPitch(event.pitch_id) : { account: null };
-    if (!account?.stripeAccountId || !account.payoutsEnabled) {
-      return refuse("This venue isn't set up to take card payments yet.");
-    }
-    destination = account.stripeAccountId;
+  const host: EntryHost = event.organiser_admin_id ? "admin" : event.organiser_team_id ? "team" : "venue";
+  if (host === "team" && event.organiser_team_id === teamId) {
+    // A host fielding its own team pays no buy-in; that entry is the
+    // enter_own_tournament RPC, not a purchase.
+    return refuse("Your team hosts this tournament — enter it from the tournament page.");
+  }
+  let payee: string | null = null;
+  if (buyInPence > 0) {
+    const who = await entryPayee(event);
+    if (isRefusal(who)) return who;
+    payee = who.payee;
   }
 
   const feePence = feeOnTop(buyInPence);
   return {
     event, invite, joinedCount: joinedTeams.length,
-    buyInPence, feePence, totalPence: buyInPence + feePence, host, destination,
+    buyInPence, feePence, totalPence: buyInPence + feePence, host, payee,
   };
 }
 
@@ -195,17 +203,29 @@ export type EntryOutcome =
   | { status: "refunded"; reason: string }
   | { status: "not_an_entry" };
 
+/** Refund options for an entry charge: on the host's account for a direct
+ *  charge, with Uniter's fee handed back too — nothing was sold. (An older
+ *  destination charge also takes its transfer back.) */
+function refundOn(pi: Stripe.PaymentIntent, stripeAccount: string | null) {
+  return {
+    params: {
+      ...(pi.transfer_data?.destination ? { reverse_transfer: true } : {}),
+      ...(pi.application_fee_amount ? { refund_application_fee: true } : {}),
+    },
+    account: stripeAccount ? { stripeAccount } : {},
+  };
+}
+
 /** The card is refunded in full: the entry it paid for didn't happen. */
-async function refundUnusedEntry(pi: Stripe.PaymentIntent, reason: string): Promise<EntryOutcome> {
+async function refundUnusedEntry(pi: Stripe.PaymentIntent, reason: string, stripeAccount: string | null): Promise<EntryOutcome> {
+  const how = refundOn(pi, stripeAccount);
   await stripe.refunds.create(
     {
       payment_intent: pi.id,
-      // A destination charge: take the transfer back from the host, and give
-      // the payer their fee back too — nothing was sold.
-      ...(pi.transfer_data?.destination ? { reverse_transfer: true, refund_application_fee: true } : {}),
+      ...how.params,
       metadata: { type: "event_entry_unused", openMatchId: pi.metadata.openMatchId ?? "", teamId: pi.metadata.teamId ?? "" },
     },
-    { idempotencyKey: `entry-unused-${pi.id}` },
+    { idempotencyKey: `entry-unused-${pi.id}`, ...how.account },
   );
   return { status: "refunded", reason };
 }
@@ -218,10 +238,13 @@ async function refundUnusedEntry(pi: Stripe.PaymentIntent, reason: string): Prom
  * from the intent's metadata, which /api/tournaments/join wrote from the
  * caller's session and the database.
  *
+ * `stripeAccount` is the account the intent lives on — the host's, for a
+ * venue's or a team's event (the webhook's event.account); null for Uniter's.
+ *
  * Throws only when Stripe or the database failed in a way a retry could fix,
  * so the webhook can ask for redelivery.
  */
-export async function finalizeEventEntry(pi: Stripe.PaymentIntent): Promise<EntryOutcome> {
+export async function finalizeEventEntry(pi: Stripe.PaymentIntent, stripeAccount: string | null = null): Promise<EntryOutcome> {
   if (pi.metadata?.type !== "event_entry") return { status: "not_an_entry" };
   const { openMatchId, teamId, userId, teamName } = pi.metadata;
   const buyInPence = Number(pi.metadata.buyInPence);
@@ -243,18 +266,18 @@ export async function finalizeEventEntry(pi: Stripe.PaymentIntent): Promise<Entr
       .eq("team_id", teamId).eq("open_match_id", openMatchId).eq("kind", "spend").lt("amount_pence", 0);
     const paidByThis = (spend ?? []).some((s) => s.stripe_payment_intent_id === pi.id);
     if (paidByThis || (spend ?? []).length === 0) return { status: "already", buyInPence, totalPence };
-    return refundUnusedEntry(pi, "Your team was already entered, so this payment has been refunded.");
+    return refundUnusedEntry(pi, "Your team was already entered, so this payment has been refunded.", stripeAccount);
   }
 
   const event = await loadEvent(openMatchId);
   if (!event || event.status === "cancelled") {
-    return refundUnusedEntry(pi, "This tournament was cancelled before your entry went through. Your card has been refunded.");
+    return refundUnusedEntry(pi, "This tournament was cancelled before your entry went through. Your card has been refunded.", stripeAccount);
   }
   const { data: joined } = await adminSupabase
     .from("open_match_teams").select("team_id").eq("open_match_id", openMatchId);
   const joinedBefore = (joined ?? []).length;
   if (joinedBefore >= event.max_teams) {
-    return refundUnusedEntry(pi, "The last place went while you were paying. Your card has been refunded.");
+    return refundUnusedEntry(pi, "The last place went while you were paying. Your card has been refunded.", stripeAccount);
   }
 
   const { error: joinErr } = await adminSupabase.from("open_match_teams").insert({
@@ -270,7 +293,7 @@ export async function finalizeEventEntry(pi: Stripe.PaymentIntent): Promise<Entr
     // The category trigger, or anything else the database refuses: the entry
     // can't stand, so the money goes back.
     console.error(`event entry: insert refused for ${pi.id}:`, joinErr.message);
-    return refundUnusedEntry(pi, "Your team couldn't be entered, so your card has been refunded.");
+    return refundUnusedEntry(pi, "Your team couldn't be entered, so your card has been refunded.", stripeAccount);
   }
 
   // The record of what was paid: the tracked balance, Settle match fees and
@@ -285,6 +308,18 @@ export async function finalizeEventEntry(pi: Stripe.PaymentIntent): Promise<Entr
     stripe_payment_intent_id: pi.id,
   });
   if (spendErr) console.error(`event entry: spend row failed for ${pi.id}:`, spendErr.message);
+
+  // A venue's event was paid straight to the venue: recorded where its
+  // Reports read its takings, with no transfer behind it.
+  if (stripeAccount && !event.organiser_team_id && !event.organiser_admin_id && event.pitch_id) {
+    await adminSupabase.from("venue_transfers").insert({
+      pitch_id: event.pitch_id, booking_id: null, team_id: teamId,
+      stripe_account_id: stripeAccount, stripe_transfer_id: null,
+      amount_pence: buyInPence, status: "paid",
+    }).then(({ error }) => {
+      if (error) console.error(`event entry: venue takings row failed for ${pi.id}:`, error.message);
+    });
+  }
 
   const inviteId = pi.metadata.inviteId;
   await afterEventEntry({
@@ -302,12 +337,16 @@ export async function finalizeEventEntry(pi: Stripe.PaymentIntent): Promise<Entr
  * refund of the same payment under the same key, and the balance row is only
  * written once.
  *
- * Uniter's own events only (the two routes that call it refuse any other), so
- * there is no transfer to reverse.
+ * A venue's or a team's event was charged on the host's own account, so the
+ * refund is made there, with Uniter's fee handed back.
  */
 export async function refundEventEntryToCard(
   teamId: string, openMatchId: string, actorId: string,
 ): Promise<number> {
+  const event = await loadEvent(openMatchId);
+  const who = event ? await entryPayee(event) : { payee: null };
+  const stripeAccount = isRefusal(who) ? null : who.payee;
+
   const { data: rows, error } = await adminSupabase
     .from("team_finance_entries")
     .select("id, amount_pence, stripe_payment_intent_id, note")
@@ -324,9 +363,12 @@ export async function refundEventEntryToCard(
     const intentId = row.stripe_payment_intent_id as string;
     if (refunded.has(intentId)) continue;
     const pence = Math.abs(row.amount_pence as number);
+    const onAccount = stripeAccount ? { stripeAccount } : {};
+    const pi = await stripe.paymentIntents.retrieve(intentId, {}, onAccount);
+    const how = refundOn(pi, stripeAccount);
     await stripe.refunds.create(
-      { payment_intent: intentId, metadata: { type: "event_entry_refund", openMatchId, teamId, actorId } },
-      { idempotencyKey: `entry-refund-${intentId}` },
+      { payment_intent: intentId, ...how.params, metadata: { type: "event_entry_refund", openMatchId, teamId, actorId } },
+      { idempotencyKey: `entry-refund-${intentId}`, ...how.account },
     );
     const { error: backErr } = await adminSupabase.from("team_finance_entries").insert({
       team_id: teamId,

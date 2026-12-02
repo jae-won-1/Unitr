@@ -77,6 +77,40 @@ export async function venueAccountForPitch(pitchId: string): Promise<{ ownerId: 
 }
 
 /**
+ * Is this Stripe error "that account can't be used with this key" — gone, or
+ * made in the other mode? The table was backfilled from pitches.stripe_account_id
+ * as live, but some of those were test accounts from before live mode (found
+ * 2 Dec): Stripe refuses them for good, and the venue could never link again.
+ */
+export function isStaleAccountError(err: unknown): boolean {
+  const e = err as { code?: string; message?: string; statusCode?: number };
+  return e?.code === "resource_missing" || e?.code === "account_invalid"
+    || /testmode key|livemode key|test account|live account|No such account|does not have access to account/i.test(e?.message ?? "");
+}
+
+/**
+ * Drop a venue's account record that Stripe won't honour with this key, so
+ * the venue is offered "Link bank account" afresh. A test account found in
+ * live mode is kept as the venue's test-mode account, where it belongs.
+ */
+export async function forgetVenueAccount(ownerId: string, stripeAccountId: string, err: unknown): Promise<void> {
+  const message = (err as { message?: string })?.message ?? "";
+  if (STRIPE_LIVEMODE && /test account|testmode key/i.test(message)) {
+    await adminSupabase.from("venue_payout_accounts").upsert(
+      { venue_owner_id: ownerId, livemode: false, stripe_account_id: stripeAccountId },
+      { onConflict: "venue_owner_id,livemode", ignoreDuplicates: true },
+    );
+  }
+  await adminSupabase.from("venue_payout_accounts").delete()
+    .eq("venue_owner_id", ownerId).eq("livemode", STRIPE_LIVEMODE).eq("stripe_account_id", stripeAccountId);
+  if (STRIPE_LIVEMODE) {
+    await adminSupabase.from("pitches").update({ stripe_account_id: null, payouts_enabled: false })
+      .eq("venue_owner_id", ownerId).eq("stripe_account_id", stripeAccountId);
+  }
+  console.warn(`venue-account: dropped ${stripeAccountId.slice(0, 9)}… for this mode — ${message}`);
+}
+
+/**
  * Record a venue's account, or what Stripe now says about it. In live mode it
  * is stamped on the venue's pitches too, for the readers of the old column.
  */
