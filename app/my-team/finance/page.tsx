@@ -6,8 +6,8 @@ import { useLeadership } from "@/lib/team-leadership";
 import { LINKED_FINANCE } from "@/lib/finance-mode";
 import { fmtDate } from "@/lib/settle-payments";
 import {
-  accountAction, applyFilter, bankLabel, DEFAULT_FILTER, failed, isComplete, isDefaultFilter, KIND_LABEL,
-  loadDashboard, owes, pounds, setTrackedBalance, trackedBalanceNote,
+  accountAction, afterCardPayment, applyFilter, bankLabel, DEFAULT_FILTER, failed, FINANCE_POLL_MS, isComplete,
+  isDefaultFilter, KIND_LABEL, loadDashboard, loadDashboardAfterPayment, owes, pounds, setTrackedBalance, trackedBalanceNote,
   type BankAccountDetails, type FinanceAccount, type FinanceDashboard, type FinanceFilter, type FinanceRequest,
 } from "@/lib/team-finance";
 import BottomSheet from "@/components/BottomSheet";
@@ -375,6 +375,10 @@ export default function TeamFinancePage() {
   // Otherwise a slow, older answer overwrites the fresh one and the page asks
   // to link an account that is already linked.
   const loadSeq = useRef(0);
+  // Set while a payment just made is waiting for the server to record it:
+  // the regular poll stays out of the way, or it could land an answer from
+  // before the payment and flip the row back to owed.
+  const awaitingPayment = useRef(false);
   const reload = useCallback(async () => {
     if (!teamId) return;
     const seq = ++loadSeq.current;
@@ -396,6 +400,36 @@ export default function TeamFinancePage() {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [reload]);
+
+  // And while it is open: a teammate paying shows up without a refresh.
+  // Supabase realtime isn't enabled on this project, so this is a poll, and
+  // only while the tab is visible.
+  useEffect(() => {
+    if (!LINKED_FINANCE) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible" && !awaitingPayment.current) reload();
+    }, FINANCE_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [reload]);
+
+  // The viewer just paid a request by card. Show it at once — the money has
+  // moved — then keep asking until the server has recorded it, so a reload
+  // that beats the webhook can't put "Pay" back on the screen.
+  const onPaid = useCallback(async (requestId: string, sharePence: number) => {
+    if (!teamId || !userId) return;
+    setDashboard((d) => (d ? afterCardPayment(d, requestId, userId, sharePence) : d));
+    awaitingPayment.current = true;
+    const seq = ++loadSeq.current;
+    try {
+      const res = await loadDashboardAfterPayment(teamId, requestId, userId);
+      if (seq !== loadSeq.current || failed(res)) return;
+      // Not recorded yet after ~20s: keep the paid view and let the poll
+      // bring the server's answer when it has one.
+      if (res.settled) setDashboard(res.dashboard);
+    } finally {
+      awaitingPayment.current = false;
+    }
+  }, [teamId, userId]);
 
   // Back from Stripe's onboarding: ask Stripe where the account stands, then
   // drop the marker from the address so a refresh doesn't ask again.
@@ -590,7 +624,7 @@ export default function TeamFinancePage() {
       )}
 
       {paying && (
-        <PayRequestSheet request={paying} userId={userId} onPaid={reload}
+        <PayRequestSheet request={paying} userId={userId} onPaid={onPaid}
           onClose={() => { setPaying(null); setOpenId(null); }} />
       )}
 
