@@ -14,7 +14,22 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   The phone keeps one Members list with join requests on top; Scout and
   Watchlist have no phone screen (the Transfer Market is its own screen).
 
-## Latest — 2026-12-02 (later), Claude Code: everything by team card
+## Latest — 2026-12-09, Claude Code: Team finance shows payments live
+
+- User paid a £1 request to themselves (live, 20:27 UTC); the screen kept
+  "Pay" and the £30 balance. **The payment was recorded** — Stripe intent
+  `pi_3UkrSJ…` succeeded on the team's account and the member row reads paid
+  17s later; the server's balance is £31. The screen's single reload after
+  paying evidently landed before the record. Fix (both apps): the payment
+  shows at once, the screen waits for the server to agree, and Team finance
+  polls every 15s while open. CLAUDE.md → Linked finance.
+- `main` dc72271 (web + `lib/team-finance.ts`), `mobile` 2de9ae8 (phone,
+  JS only — OTA is enough). Not pushed, no OTA.
+- Checked: web `tsc`, eslint on the touched files; phone `tsc`, `expo lint`;
+  the helper against a sample dashboard. **Not run: a real payment on either
+  app after the change.**
+
+## Earlier — 2026-12-02 (later), Claude Code: everything by team card
 
 - **Friendlies** (`/api/challenges/accept`, `lib/friendly-server.ts`, client
   `lib/friendly.ts`, web `ChallengePanel`, phone `challenge-sheet`): each team
