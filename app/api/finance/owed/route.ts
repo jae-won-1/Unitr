@@ -5,6 +5,9 @@ import { financeOff, UUID } from "@/lib/team-finance-server";
 import { NOTHING_OWED, type Owed } from "@/lib/team-finance";
 
 export const dynamic = "force-dynamic";
+// A GET-only route: force-dynamic alone leaves its fetches in Next's data
+// cache (lib/no-store-fetch.ts), so say so outright.
+export const fetchCache = "force-no-store";
 
 // What the caller owes one team, by kind. The availability gate asks this
 // (lib/availability-gate.ts): the joining fee and match fees stop a player

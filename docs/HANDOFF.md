@@ -24,10 +24,17 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
 - User paid a £1 request to themselves (live, 20:27 UTC); the screen kept
   "Pay" and the £30 balance. **The payment was recorded** — Stripe intent
   `pi_3UkrSJ…` succeeded on the team's account and the member row reads paid
-  17s later; the server's balance is £31. The screen's single reload after
-  paying evidently landed before the record. Fix (both apps): the payment
-  shows at once, the screen waits for the server to agree, and Team finance
-  polls every 15s while open. CLAUDE.md → Linked finance.
+  17s later. **Real cause: Next's data cache** — `/api/finance/dashboard`
+  is GET-only, so its Supabase reads were cached on Vercel indefinitely
+  (`force-dynamic` doesn't opt route handlers out in 14.2.5); calling it as
+  the captain returned paid 0 / £30 while the database said paid / £31.
+  Almost certainly also the 2 Dec "request missing" and "card / bank shown
+  unlinked for days" reports. Fix: `lib/no-store-fetch.ts` on
+  `adminSupabase` and `verifiedUser`, `fetchCache = "force-no-store"` on
+  the four GET-only routes (CLAUDE.md → Conventions). Also (both apps): a
+  payment shows at once, the screen waits for the server to agree, and Team
+  finance polls every 15s while open (CLAUDE.md → Linked finance).
+- **Cache fix committed on `main`, not yet pushed** — awaiting the user's OK.
 - `main` dc72271 (web + `lib/team-finance.ts`), `mobile` 2de9ae8 (phone,
   JS only). Both pushed 9 Dec; Android OTA on `production` (runtime 0.2.0, group ce243d48), which also carries mobile 7709c75 (friendlies / entries on the payee account, build line on Profile).
 - Checked: web `tsc`, eslint on the touched files; phone `tsc`, `expo lint`;

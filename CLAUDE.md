@@ -1191,6 +1191,15 @@ Core chain: `match_posts → challenges → matches → match_confirmations`.
   copied off the intent that just paid, via `commit(paymentIntent.id)` on the success path.
   Every card surface renders `saveCard.checkbox` under its `PaymentElement` — the top-up
   sheet, dues top-up, ringer checkout, pitch booking and `/pay/[matchId]`.
+- **The server never reads through Next's data cache.** Next 14.2 caches every
+  `fetch` in a route handler that has only a GET, even with
+  `dynamic = "force-dynamic"` (that opts out pages, not routes) — so Supabase
+  reads there were served from Vercel's cache indefinitely: Team finance showed a
+  paid request as owed and an old balance, and a linked bank account or card as
+  unlinked for days (found 9 Dec). `adminSupabase` and `verifiedUser` fetch
+  through `noStoreFetch` (`lib/no-store-fetch.ts`), and a GET-only route also
+  declares `export const fetchCache = "force-no-store"`. A new server-side
+  Supabase client must do the same.
 - **Every API route authenticates its caller.** RLS is `using (true)` and the anon key is
   public, so the API routes are where authorisation actually happens. A route identifies the
   caller with `getCallerId` / `getCaller` from `lib/api-auth.ts` (the Supabase JWT in the
