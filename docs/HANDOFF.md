@@ -29,7 +29,7 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   shows at once, the screen waits for the server to agree, and Team finance
   polls every 15s while open. CLAUDE.md → Linked finance.
 - `main` dc72271 (web + `lib/team-finance.ts`), `mobile` 2de9ae8 (phone,
-  JS only — OTA is enough). Not pushed, no OTA.
+  JS only). Both pushed 9 Dec; Android OTA on `production` (runtime 0.2.0, group ce243d48), which also carries mobile 7709c75 (friendlies / entries on the payee account, build line on Profile).
 - Checked: web `tsc`, eslint on the touched files; phone `tsc`, `expo lint`;
   the helper against a sample dashboard. **Not run: a real payment on either
   app after the change.**
