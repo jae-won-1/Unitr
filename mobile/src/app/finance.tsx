@@ -24,6 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -51,15 +52,18 @@ import {
 } from '@/lib/settle-payments';
 import {
   accountAction,
+  afterCardPayment,
   applyFilter,
   confirmRequestPayment,
   createRequest,
   DEFAULT_FILTER,
   failed,
+  FINANCE_POLL_MS,
   isComplete,
   isDefaultFilter,
   KIND_LABEL,
   loadDashboard,
+  loadDashboardAfterPayment,
   owes,
   pounds,
   startRequestPayment,
@@ -136,6 +140,10 @@ export default function TeamFinance() {
   // Loads can overlap — back from Stripe, the first load and the one after the
   // account refresh are in flight together — so only the latest may land.
   const loadSeq = useRef(0);
+  // Set while a payment just made is waiting for the server to record it:
+  // the regular poll stays out of the way, or it could land an answer from
+  // before the payment and flip the row back to owed.
+  const awaitingPayment = useRef(false);
   const reload = useCallback(async () => {
     if (!teamId || !LINKED_FINANCE) return;
     const seq = ++loadSeq.current;
@@ -152,10 +160,45 @@ export default function TeamFinance() {
 
   // Requests arrive while the screen sits open — a leader sets the joining
   // fee, a teammate pays — so coming back to it asks again.
+  // While it is on screen it keeps asking, so a teammate paying shows up
+  // without pulling to refresh (Supabase realtime isn't enabled on this
+  // project), and coming back to the app asks at once.
   useFocusEffect(
     useCallback(() => {
       void reload();
+      const timer = setInterval(() => {
+        if (AppState.currentState === 'active' && !awaitingPayment.current) void reload();
+      }, FINANCE_POLL_MS);
+      const sub = AppState.addEventListener('change', (state) => {
+        if (state === 'active' && !awaitingPayment.current) void reload();
+      });
+      return () => {
+        clearInterval(timer);
+        sub.remove();
+      };
     }, [reload]),
+  );
+
+  // The viewer just paid a request. Show it at once — the money has moved —
+  // then keep asking until the server has recorded it, so a reload that beats
+  // the webhook can't put "Pay" back on the screen.
+  const showPaid = useCallback(
+    async (requestId: string, sharePence: number) => {
+      if (!teamId || !userId) return;
+      setDashboard((d) => (d ? afterCardPayment(d, requestId, userId, sharePence) : d));
+      awaitingPayment.current = true;
+      const seq = ++loadSeq.current;
+      try {
+        const res = await loadDashboardAfterPayment(teamId, requestId, userId);
+        if (seq !== loadSeq.current || failed(res)) return;
+        // Not recorded yet after ~20s: keep the paid view and let the poll
+        // bring the server's answer when it has one.
+        if (res.settled) setDashboard(res.dashboard);
+      } finally {
+        awaitingPayment.current = false;
+      }
+    },
+    [teamId, userId],
   );
 
   const shown = useMemo(() => (dashboard ? applyFilter(dashboard.requests, filter) : []), [dashboard, filter]);
@@ -217,7 +260,7 @@ export default function TeamFinance() {
       await confirmRequestPayment(intentId, start.stripeAccountId);
       setOpenId(null);
       setNotice(`Paid — ${pounds(start.sharePence)} has gone to your team.`);
-      await reload();
+      void showPaid(request.id, start.sharePence);
     } catch {
       Alert.alert('Something went wrong', "Couldn't reach the payment service. Please try again.");
     } finally {
