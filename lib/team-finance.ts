@@ -227,6 +227,64 @@ export function afterAction(r: FinanceRequest, action: RequestAction, playerId: 
   };
 }
 
+/**
+ * The dashboard as it will look once the viewer's own card payment on a
+ * request is recorded: their row paid, the request's counts with it, and the
+ * leader's tracked balance up by the share. Shown the moment the payment
+ * sheet succeeds — the money has moved — while loadDashboardAfterPayment
+ * waits for the server to agree.
+ */
+export function afterCardPayment(
+  d: FinanceDashboard, requestId: string, playerId: string, sharePence: number,
+): FinanceDashboard {
+  const now = new Date().toISOString();
+  const pay = (m: RequestMember): RequestMember => m.playerId !== playerId ? m : {
+    ...m, paidPence: Math.min(m.amountPence, m.paidPence + sharePence), paidVia: "card", paidAt: now,
+  };
+  let changed = false;
+  const requests = d.requests.map((r) => {
+    if (r.id !== requestId || !r.mine || owes(r.mine) === 0) return r;
+    changed = true;
+    const members = r.members.map(pay);
+    const mine = pay(r.mine);
+    // A member's view counts only their own row; a leader's counts everyone.
+    const counted = members.length > 0 ? members : [mine];
+    return {
+      ...r, members, mine,
+      paidCount: counted.filter((m) => owes(m) === 0).length,
+      outstandingPence: counted.reduce((sum, m) => sum + owes(m), 0),
+    };
+  });
+  if (!changed) return d;
+  return { ...d, requests, balancePence: d.balancePence === null ? null : d.balancePence + sharePence };
+}
+
+/** How often an open Team finance screen asks again, so members' payments show up live. */
+export const FINANCE_POLL_MS = 15_000;
+
+/**
+ * Reload the dashboard after the viewer paid a request, until the server has
+ * recorded it. The payment is recorded by /api/finance/confirm-payment or the
+ * Stripe webhook, whichever is first; a reload that lands before either would
+ * show the request still owed. Returns `settled: false` with the last answer
+ * if the server still hasn't caught up after about 20 seconds — the screen's
+ * regular poll takes over from there.
+ */
+export async function loadDashboardAfterPayment(
+  teamId: string, requestId: string, playerId: string,
+): Promise<{ dashboard: FinanceDashboard; settled: boolean } | Failed> {
+  let last: FinanceDashboard | Failed = { error: "Something went wrong." };
+  for (let attempt = 0; attempt < 8; attempt++) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2500));
+    last = await loadDashboard(teamId);
+    if (failed(last)) continue;
+    const r = last.requests.find((x) => x.id === requestId);
+    const mine = r?.mine ?? r?.members.find((m) => m.playerId === playerId) ?? null;
+    if (!r || owes(mine) === 0) return { dashboard: last, settled: true };
+  }
+  return failed(last) ? last : { dashboard: last, settled: false };
+}
+
 /** Nothing left to collect on it — for the viewer's own view of the request. */
 export function isComplete(r: FinanceRequest): boolean {
   return r.outstandingPence === 0;

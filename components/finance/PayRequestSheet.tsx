@@ -90,8 +90,8 @@ export default function PayRequestSheet({ request, onClose, onPaid }: {
   request: FinanceRequest;
   userId: string;
   onClose: () => void;
-  /** The payment went through — reload whatever shows what is owed. */
-  onPaid: () => void;
+  /** The payment went through — show it, and reload whatever shows what is owed. */
+  onPaid: (requestId: string, sharePence: number) => void;
 }) {
   const [start, setStart] = useState<PaymentStart | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -112,7 +112,7 @@ export default function PayRequestSheet({ request, onClose, onPaid }: {
     // payment that has already happened.
     if (start) await confirmRequestPayment(paymentIntentId, start.stripeAccountId);
     setPaid(true);
-    onPaid();
+    if (start) onPaid(request.id, start.sharePence);
   };
 
   return (
