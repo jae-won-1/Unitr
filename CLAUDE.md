@@ -980,6 +980,13 @@ The screen is `/my-team/finance` (`components/finance/*`): Dashboard (balance,
 bank account, requests as posts with an Active / Completed / All filter),
 Settle match fees, and a + for a new request or the joining fee. It is a page,
 not a sheet — sub-tabs, a feed, a filter and a drill-down don't fit one.
+**It keeps itself current** (user, 9 Dec): while open and visible (web) or
+focused with the app active (phone) it reloads every 15s (`FINANCE_POLL_MS`),
+so members' payments show up live. A payer's own card payment shows at once
+(`afterCardPayment`: their row paid, the balance up by the share) and the
+screen then waits until the server has recorded it
+(`loadDashboardAfterPayment`), because a single reload can beat the webhook
+and the confirm call and put "Pay" back on screen.
 
 ## Preview mode
 
