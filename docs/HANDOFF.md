@@ -29,7 +29,7 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   the four GET-only routes (CLAUDE.md → Conventions). Also (both apps): a
   payment shows at once, the screen waits for the server to agree, and Team
   finance polls every 15s while open (CLAUDE.md → Linked finance).
-- **Cache fix committed on `main`, not yet pushed** — awaiting the user's OK.
+- **Cache fix deployed 10 Dec** (dddcf03): the live dashboard, called as the captain, went from £30 / unpaid to £31 / paid as the deploy landed.
 - `main` dc72271 (web + `lib/team-finance.ts`), `mobile` 2de9ae8 (phone,
   JS only). Both pushed 9 Dec; Android OTA on `production` (runtime 0.2.0, group ce243d48), which also carries mobile 7709c75 (friendlies / entries on the payee account, build line on Profile).
 - Checked: web `tsc`, eslint on the touched files; phone `tsc`, `expo lint`;
