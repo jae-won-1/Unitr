@@ -19,7 +19,23 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   The phone keeps one Members list with join requests on top; Scout and
   Watchlist have no phone screen (the Transfer Market is its own screen).
 
-## Latest — 2026-12-09, Claude Code: Team finance shows payments live
+## Latest — 2026-12-10, Claude Code: preview mode is set up
+
+- Vercel project `unitr-preview` (same repo, Production branch `main`, domain
+  exactly `unitr-preview.vercel.app`) with test keys, `UNITR_PREVIEW=1`,
+  `PREVIEW_TESTERS`, and both test-mode webhook secrets. `/api/preview/access`
+  answers; the amber pill shows; the Your-account webhook rejects a bad
+  signature (so its secret is set). User confirmed test payments work on the web.
+- **Stale test account**: team "Test" had a 13 Nov test-mode Express account
+  (transfers only, no `card_payments`), so preview sat on "Stripe is checking"
+  forever. Deleted its `livemode = false` row in `team_finance_accounts` (user
+  approved); relinking made a new Accounts v2 account. It was the only test row.
+- Phone: no new OTA needed — group ce243d48 (9 Dec 21:02 UTC) carries both API
+  URLs and the test key (checked in the exported bundle). Waiting on the user
+  to try Profile → Preview mode, and whether the card/bank "unlinked" report
+  recurs now the cache fix is live.
+
+## Earlier — 2026-12-09, Claude Code: Team finance shows payments live
 
 - User paid a £1 request to themselves (live, 20:27 UTC); the screen kept
   "Pay" and the £30 balance. **The payment was recorded** — Stripe intent
