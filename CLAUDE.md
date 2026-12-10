@@ -140,7 +140,8 @@ The first store release (`docs/LAUNCH_PLAN.md`) is narrower than the web, and **
 phone app is narrowed** — the web stays the full app (user, 26 Oct). `lib/launch-scope.ts`
 reads the platform's scope from `lib/app-scope.ts` (`"full"`) or, on the phone, Metro's
 pick of `lib/app-scope.native.ts` (`"v1"`). In v1 `isOn()` is false for `pitchBooking`,
-`friendlies`, `ringers`, `teamAndVenueEvents` and `venues`; the phone leaves those entry
+`ringers`, `teamAndVenueEvents` and `venues` — `friendlies` is on in v1 too (user, 10 Dec;
+the phone's `/book` opens only for Post a Match's "Lock in a pitch first"); the phone leaves those entry
 points out, lists only Uniter-hosted events (`canEnterEvent`, applied in
 `lib/game-feed.ts`), and renders `SwitchedOff` on `/book` and `/post-match` if reached.
 On the web every `isOn()` is true, so the shared `lib/` changes are inert there.

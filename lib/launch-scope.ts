@@ -35,7 +35,9 @@ export type Feature =
 
 export const FEATURES: Record<Feature, boolean> = {
   pitchBooking: full,
-  friendlies: full,
+  // In the store release too (user, 10 Dec): paid by team card, no credit.
+  // "Lock in a pitch first" reaches the phone's /book for that one path.
+  friendlies: true,
   ringers: full,
   teamAndVenueEvents: full,
   venues: full,
