@@ -19,7 +19,54 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   The phone keeps one Members list with join requests on top; Scout and
   Watchlist have no phone screen (the Transfer Market is its own screen).
 
-## Latest — 2026-12-10, Claude Code: preview mode is set up
+## Latest — 2026-12-10 (overnight), Claude Code: friendlies tested, fixed, on the phone
+
+**Nothing pushed, nothing deployed, no OTA.** Commits: `main` 1b42618, 3f6b86a,
+ee6959f (+ this handoff / `docs/VENUE_INTEGRATION.md`); phone work on a new
+branch **`mobile-friendlies`** (worktree `C:\Users\jay1c\unitr-mobile-friendlies`,
+= `mobile` + `main` + 6a6da26). To take it: in `unitr`,
+`git merge --ff-only mobile-friendlies`, then remove that worktree.
+
+- **E2E of both friendly flows** (local server, Stripe test keys, live DB, test
+  teams Test / Test2 / [RN-PORT TEST] Opponents, `[TEST]` pitches). Secured:
+  A books £40 by team card (direct charge on the venue account), B pays £20
+  into A's linked account. Ordinary: on accept each team pays £22.50 to the
+  venue. Booking, Team finance rows and venue Reports (under the venue's own
+  session) all correct. Scripts and results: `C:\Users\jay1c\uniter-e2e-2026-12-10`.
+  **Caveat:** the venue had no test payout account and Stripe's onboarding
+  stops headless browsers with a CAPTCHA, so team "Test "'s test account stood
+  in as the venue's (restored afterwards). Rerun once the venue's own test
+  account (`acct_1UkvtL…`, created by the real route) is finished in preview.
+- **Bug found and fixed (1b42618): the challenger was refunded** while the
+  match stood. Route and webhook both run `finalizeFriendly`; the second saw
+  the first's booking row and called the slot taken. **Live on production**
+  for every ordinary friendly until pushed. Verified at query level and by the
+  local webhook logging `already`; the preview deployment (old code) still
+  refunded in the rerun, because its test-mode Connect webhook gets the same
+  events. Push `main` to fix both.
+- **Team bank linking (3f6b86a):** leader's name + email prefilled (Stripe's
+  questions 15 → 12, measured), hosted link collects only what's due now.
+  Rest is Stripe's minimum; Stripe login is forced by the full dashboard.
+  Stripe test-mode Connect branding shows "jieunchoi" — set to Uniter in
+  Dashboard → Settings → Connect → Branding (check live too).
+- **Friendlies in phone v1** (user's request; plan in `docs/LAUNCH_PLAN.md` →
+  Friendlies join v1): scope switch (ee6959f); phone (6a6da26) lock-in path to
+  `/book`, team card / bank checks on Post a Match, Edit + Take Down on own
+  post. Checked: phone `tsc`, eslint, Android `expo export`; post edit and
+  take-down exercised against the DB/route as a captain. **Not run on a device.**
+  Needs an OTA (JS only) after merging into `mobile`.
+- **Venue booking-system sync:** design in `docs/VENUE_INTEGRATION.md`.
+- Test data left in the live DB (2 runs × 2 matches, bookings, posts, venue
+  Reports rows, test team cards for Test2 and Opponents):
+  `node cleanup.mjs` in the e2e folder lists it; `--apply` deletes.
+  Old test account `acct_1UbLGG…` (unused) now has transfers inactive — a
+  capability request I couldn't undo; nothing references it.
+- Other findings, not fixed: venue Reports copy still says money is
+  "transferred from Uniter" (it's direct now) and credits the whole friendly
+  fee to the posting team; `/api/book/pitch`'s `player_payments` insert never
+  lands (table empty); friendly slot check uses exact start time only.
+
+## Earlier — 2026-12-10, Claude Code: preview mode is set up
 
 - Vercel project `unitr-preview` (same repo, Production branch `main`, domain
   exactly `unitr-preview.vercel.app`) with test keys, `UNITR_PREVIEW=1`,
