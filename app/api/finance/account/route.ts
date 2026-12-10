@@ -93,7 +93,10 @@ export async function POST(req: NextRequest) {
     // ── link / session ─────────────────────────────────────────────────
     let accountId = existing?.stripe_account_id ?? null;
     if (!accountId) {
-      const { data: team } = await adminSupabase.from("teams").select("name").eq("id", teamId).maybeSingle();
+      const [{ data: team }, { data: profile }] = await Promise.all([
+        adminSupabase.from("teams").select("name").eq("id", teamId).maybeSingle(),
+        adminSupabase.from("profiles").select("full_name").eq("id", caller.id).maybeSingle(),
+      ]);
       // No business_type: Stripe's onboarding asks, so a club with its own
       // bank account can register as one and an individual as themselves.
       accountId = await createConnectAccount({
@@ -102,6 +105,8 @@ export async function POST(req: NextRequest) {
         // Most teams are run by a person, not a registered club. A club that
         // is one can still be changed in the Stripe dashboard.
         entityType: "individual",
+        // Their name and email, for Stripe to show for confirming rather than ask.
+        personName: (profile?.full_name as string | null) ?? null,
         mcc: "7997",
         productDescription: "Amateur football team collecting match fees and subs from its own players",
         metadata: { teamId, linkedBy: caller.id, type: "uniter_team" },
@@ -144,6 +149,9 @@ export async function POST(req: NextRequest) {
       refresh_url: appReturn ? `${appReturn}&connect=refresh` : `${origin}/my-team/finance?connect=refresh`,
       return_url: appReturn ? `${appReturn}&connect=done` : `${origin}/my-team/finance?connect=done`,
       type: "account_onboarding",
+      // Only what Stripe needs before the account can take a payment — the
+      // embedded form's default, pinned here for the hosted page (the phone).
+      collection_options: { fields: "currently_due", future_requirements: "omit" },
     });
     return NextResponse.json({ url: link.url });
   } catch (err) {
