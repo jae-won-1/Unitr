@@ -82,11 +82,20 @@ async function loadPost(postId: string): Promise<PostRow | null> {
   return (data as PostRow | null) ?? null;
 }
 
-async function slotIsFree(pitchId: string, date: string, time: string): Promise<boolean> {
+/**
+ * Is the hour free of anyone else's booking? A booking for THIS post doesn't
+ * count: finalizeFriendly writes one, and the route and the webhook both run
+ * it for the same payment — so the second caller used to find the first one's
+ * booking, call the slot taken and refund the challenger while the match
+ * stood and the poster had paid (found 10 Dec, test run).
+ */
+async function slotIsFree(pitchId: string, date: string, time: string, postId: string): Promise<boolean> {
   const { data } = await adminSupabase
     .from("pitch_bookings").select("id")
     .eq("pitch_id", pitchId).eq("match_date", date).eq("start_time", time)
-    .neq("status", "cancelled").limit(1);
+    .neq("status", "cancelled")
+    .or(`post_id.is.null,post_id.neq.${postId}`)
+    .limit(1);
   return (data ?? []).length === 0;
 }
 
@@ -153,7 +162,7 @@ export async function priceFriendly(
   if (!(feePence > 0)) return refuse(409, "BAD_PITCH", "That pitch has no price set.");
 
   const pitchTime = (pitch.time as string | undefined) ?? post.match_time;
-  if (!secured && open && !(await slotIsFree(pitch.id, post.match_date, pitchTime))) {
+  if (!secured && open && !(await slotIsFree(pitch.id, post.match_date, pitchTime, post.id))) {
     return refuse(409, "SLOT_TAKEN", `${pitch.name} was just booked by another team. Select a different pitch option.`);
   }
 
@@ -237,7 +246,7 @@ export async function finalizeFriendly(pi: Stripe.PaymentIntent, payee: string |
     // Paid to someone else, or less than this match costs now: it buys nothing.
     return refundChallenger(pi, payee, "PRICE_CHANGED", "The price of this match changed while you were paying. Your team card has been refunded.");
   }
-  if (!secured && !(await slotIsFree(pitch.id, post.match_date, pitchTime))) {
+  if (!secured && !(await slotIsFree(pitch.id, post.match_date, pitchTime, post.id))) {
     return refundChallenger(pi, payee, "SLOT_TAKEN", `${pitch.name} was booked while you were paying. Your team card has been refunded.`);
   }
 
