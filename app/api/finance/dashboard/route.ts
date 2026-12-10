@@ -9,6 +9,9 @@ import { withOptionalColumn } from "@/lib/optional-column";
 import { describeTeamCard, loadTeamCard, recoverTeamCard, TeamCardTableMissing } from "@/lib/team-card-server";
 
 export const dynamic = "force-dynamic";
+// A GET-only route: force-dynamic alone leaves its fetches in Next's data
+// cache (lib/no-store-fetch.ts), so say so outright.
+export const fetchCache = "force-no-store";
 
 // Everything the Team Finance screen shows, in one read.
 //

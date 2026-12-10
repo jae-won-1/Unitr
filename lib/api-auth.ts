@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { noStoreFetch } from "@/lib/no-store-fetch";
 import { NextResponse, type NextRequest } from "next/server";
 import { adminSupabase } from "@/lib/supabase-admin";
 
@@ -26,7 +27,8 @@ export async function verifiedUser(req: NextRequest): Promise<{ id: string; emai
   const client = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    { auth: { persistSession: false, autoRefreshToken: false } },
+    // No cached answer: a signed-out or deleted user must stop validating.
+    { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: noStoreFetch } },
   );
   const { data, error } = await client.auth.getUser(token);
   if (error || !data.user) return null;

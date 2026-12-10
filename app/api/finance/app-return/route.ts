@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
+// A GET-only route: force-dynamic alone leaves its fetches in Next's data
+// cache (lib/no-store-fetch.ts), so say so outright.
+export const fetchCache = "force-no-store";
 
 // Where Stripe's hosted bank-linking page sends a leader who started it from
 // the phone app. Stripe will only return to an https address, so this page is
