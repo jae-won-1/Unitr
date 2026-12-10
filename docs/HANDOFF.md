@@ -24,8 +24,9 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
 **Nothing pushed, nothing deployed, no OTA.** Commits: `main` 1b42618, 3f6b86a,
 ee6959f (+ this handoff / `docs/VENUE_INTEGRATION.md`); phone work on a new
 branch **`mobile-friendlies`** (worktree `C:\Users\jay1c\unitr-mobile-friendlies`,
-= `mobile` + `main` + 6a6da26). To take it: in `unitr`,
-`git merge --ff-only mobile-friendlies`, then remove that worktree.
+= `mobile` + `main` + 6a6da26). **Not merged yet, on purpose** (user, 10 Dec):
+merge it into `mobile` (`git merge --ff-only mobile-friendlies` in `unitr`, then
+remove that worktree) when work on the phone's team-team matching resumes.
 
 - **E2E of both friendly flows** (local server, Stripe test keys, live DB, test
   teams Test / Test2 / [RN-PORT TEST] Opponents, `[TEST]` pitches). Secured:
