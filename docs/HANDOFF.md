@@ -19,7 +19,38 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   The phone keeps one Members list with join requests on top; Scout and
   Watchlist have no phone screen (the Transfer Market is its own screen).
 
-## Latest — 2026-12-10 (overnight), Claude Code: friendlies tested, fixed, on the phone
+## Latest — 2026-12-12 (overnight), Claude Code: phone Google sign-in, venue e2e
+
+**Nothing pushed, nothing deployed, no OTA.** `mobile` b6f176a (+ a merge of
+`main`); `main` fc0f144 + this docs commit.
+
+- **Phone Google sign-in** (b6f176a on `mobile`): Continue with Google on
+  Sign in / Create an account, Connect Google on Profile. System sign-in
+  browser → `uniter://auth/callback` → `setSession`. Checked: phone `tsc`,
+  `expo lint`, Android `expo export`. **Not run on a device**, and it can't
+  work until `uniter://auth/callback` is added to Supabase → Auth → URL
+  Configuration → Redirect URLs (couldn't check that list from here; the
+  state is opaque now). Then OTA. iOS App Store will also need Sign in with
+  Apple (guideline 4.8), which needs a new build. `docs/GOOGLE_SIGN_IN.md`.
+- **Venue e2e** (local :3001, Stripe test keys, live DB; scripts and
+  screenshots in `C:\Users\jay1c\uniter-e2e-2026-12-12`): register pitch →
+  staff verify → payout onboarding session → team-card booking → manual
+  booking → venue tournament → player feed → entry by team card. 37/37 after
+  fixes. Payout steps used team "Test "'s finished test account as a stand-in
+  (Stripe refuses platform-filled test accounts, and onboarding has a
+  CAPTCHA); the venue's row was restored. All test rows deleted
+  (`cleanup.mjs`, scoped to the two test pitches).
+- **Fixed (fc0f144):** the venue calendar wrote manual bookings and event
+  blocks on top of a paid Uniter booking; an event buy-in's
+  `venue_transfers` row lacked `open_match_id`, so Reports couldn't title it.
+- **Found, not fixed (policy calls for the user):** venue Cancel Booking on
+  a card-paid Uniter booking refunds nothing and tells nobody; cancelling an
+  event's block leaves the event live with entries; venues can't cancel
+  their own event with refunds (take-down is staff-only); a venue can flip a
+  Stripe-paid booking to Unpaid; no admin screen to verify pitches. Venue
+  events are hidden on the phone by v1 scope (by design).
+
+## Earlier — 2026-12-10 (overnight), Claude Code: friendlies tested, fixed, on the phone
 
 **Nothing pushed, nothing deployed, no OTA.** Commits: `main` 1b42618, 3f6b86a,
 ee6959f (+ this handoff / `docs/VENUE_INTEGRATION.md`); phone work on a new

@@ -198,3 +198,33 @@ The client runs supabase-js's default **implicit** flow (`lib/supabase.ts` sets
 no `flowType`), so the session arrives in the URL fragment and is parsed in the
 browser. There is no server callback route and none is needed; adding one would
 mean moving the whole app to PKCE.
+
+---
+
+## The phone app (built 12 Dec 2026, on `mobile`)
+
+Continue with Google on Sign in and Create an account, and Connect Google on
+Profile, use the same Supabase provider as the web. No Google Cloud change is
+needed (Supabase's own `/auth/v1/callback` stays the only Google redirect URI).
+
+**One dashboard step, or it can't work:** Supabase → Authentication → URL
+Configuration → Redirect URLs, add
+
+- `uniter://auth/callback` (store and development builds)
+- `exp://**` (only if testing in Expo Go)
+
+An address that isn't listed is silently replaced by the Site URL, so the
+sign-in browser opens the website instead of coming back to the app.
+
+| Piece | Job |
+| --- | --- |
+| `mobile/src/google-auth.ts` | `signInWithOAuth` / `linkIdentity` with `skipBrowserRedirect`, opened in the system sign-in browser (`expo-web-browser` `openAuthSessionAsync`); the tokens in the returned URL's fragment go to `setSession` |
+| `mobile/src/app/auth/callback.tsx` | The route `uniter://auth/callback` resolves to if Android also hands the link to the router; finishes the session if needed and goes home |
+| `mobile/src/components/google-button.tsx`, `sign-in-methods.tsx` | The button, and Profile's Sign-in methods card |
+
+New Google accounts land on `/welcome` through the root Gate, as on the web.
+JS only, so it ships by OTA. **Before the iOS App Store:** Apple's guideline
+4.8 requires an equivalent privacy-focused login (Sign in with Apple) in any
+app that offers a third-party login like Google. That needs a native module
+(`expo-apple-authentication`), an Apple Services ID and Supabase's Apple
+provider, so it means a new build.
