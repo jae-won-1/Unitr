@@ -16,8 +16,13 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
 
 ## Latest — 2026-12-12 (overnight), Claude Code: phone Google sign-in, venue e2e
 
-**Nothing pushed, nothing deployed, no OTA.** `mobile` b6f176a (+ a merge of
-`main`); `main` fc0f144 + this docs commit.
+**Pushed 12 Dec** (user added the redirect URL): `main` 7ba4e59 (also carries
+the 10 Dec commits, incl. the friendly refund fix), `mobile` 780e533. Android
+OTA on `production`, runtime 0.2.0, group d62c0f4c (bundle checked: both API
+URLs, pk_test + pk_live, the Google screens). **`mobile` holds friendlies off
+on the phone** (780e533, `lib/launch-scope.ts`), because main's ee6959f
+switched them on but the phone's checks are still on `mobile-friendlies`:
+set that line back to `true` when merging it.
 
 - **Phone Google sign-in** (b6f176a on `mobile`): Continue with Google on
   Sign in / Create an account, Connect Google on Profile. System sign-in
