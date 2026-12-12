@@ -2,7 +2,8 @@
 //
 // Creating an account is its own screen (register.tsx), because it asks
 // everything the web's /register asks — the old two-field sign-up here made
-// accounts with no profile at all.
+// accounts with no profile at all. Continue with Google sits above the form
+// (src/google-auth.ts); it can create an account too, finished on /welcome.
 
 import { useState } from 'react';
 import {
@@ -21,6 +22,7 @@ import { router } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
+import { GoogleButton, OrDivider } from '~/components/google-button';
 
 export default function SignIn() {
   const theme = useTheme();
@@ -64,6 +66,11 @@ export default function SignIn() {
         <Text style={styles.tagline}>Find a team. Fill a game. Book a pitch.</Text>
 
         <View style={styles.card}>
+          {/* Signs in an existing account or makes a new one — a new one is
+              sent to /welcome by the root Gate to answer the profile questions. */}
+          <GoogleButton onError={setError} disabled={busy} />
+          <OrDivider />
+
           <Text style={styles.label}>Email</Text>
           <TextInput
             style={styles.input}

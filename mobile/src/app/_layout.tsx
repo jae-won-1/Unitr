@@ -62,6 +62,9 @@ function Gate({ children }: { children: React.ReactNode }) {
     // The spike is a development screen; leave it reachable without the gate
     // bouncing anyone off it.
     if (top === 'spike') return;
+    // Google's sign-in return (app/auth/callback.tsx) finishes the session and
+    // routes itself; bouncing it to /sign-in first would only flash a screen.
+    if (top === 'auth') return;
 
     if (!session) {
       if (!onSignIn && top !== 'register') router.replace('/sign-in');

@@ -37,6 +37,7 @@ import { useTheme } from '~/use-theme';
 import { AccountTypeCards, PlayerDetailsFields, VenueNextStepsNote } from '~/components/registration-fields';
 import { SignUpAgreement } from '~/components/legal-links';
 import { isOn } from '@/lib/launch-scope';
+import { GoogleButton, OrDivider } from '~/components/google-button';
 
 export default function Register() {
   const theme = useTheme();
@@ -99,6 +100,10 @@ export default function Register() {
 
         {accountType && (
           <>
+            {/* Google signs up in one tap; the questions below are then asked
+                on /welcome, where the Gate sends a profile-less account. */}
+            <GoogleButton onError={setError} disabled={busy} />
+            <OrDivider />
             <Field label={accountType === 'venue_manager' ? 'Your name' : 'Full name'} styles={styles}>
               <TextInput value={fullName} onChangeText={setFullName} style={styles.input} autoCapitalize="words" placeholder="e.g. Jamie Dawson" placeholderTextColor={theme.textSecondary} />
             </Field>

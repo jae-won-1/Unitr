@@ -9,10 +9,8 @@
 // useLeadership for the captain badge (so a co-captain gets it too — the web
 // page's own captain_id lookup misses them).
 //
-// Not ported, deliberately:
-//   • Connect Google (Sign-in Methods). linkIdentity is an OAuth round trip
-//     that needs the app registered as a redirect target with Supabase and
-//     Google — dashboard work, not code. Pointed at the web app instead.
+// Sign-in methods (Connect Google) is components/sign-in-methods.tsx, on the
+// same in-app-browser round trip as Continue with Google (src/google-auth.ts).
 //
 // Friends is here: accepted friend_requests in either direction (the web
 // page's useFriends query, copied — keep in step), each opening the player
@@ -57,6 +55,7 @@ import { DeleteAccountButton } from '~/components/delete-account-button';
 import { PreviewModeSwitch } from '~/components/preview-mode';
 import { BuildInfo } from '~/components/build-info';
 import { LegalFooterLinks } from '~/components/legal-links';
+import { SignInMethods } from '~/components/sign-in-methods';
 
 type Friend = { id: string; name: string; position: string | null };
 
@@ -255,13 +254,7 @@ export default function ProfileScreen() {
 
       <PaymentMethod userId={user.id} styles={styles} theme={theme} />
 
-      <Text style={styles.sectionTitle}>Sign-in methods</Text>
-      <View style={styles.card}>
-        <Text style={styles.cardBody}>
-          Connecting Google to this account is on the web app for now, under Profile → Sign-in
-          methods.
-        </Text>
-      </View>
+      <SignInMethods userId={user.id} />
 
       {/* Greyed rather than removed — the house convention; stats and video are
           off for the pilot on the web app too. */}
