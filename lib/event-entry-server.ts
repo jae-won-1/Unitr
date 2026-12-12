@@ -313,7 +313,8 @@ export async function finalizeEventEntry(pi: Stripe.PaymentIntent, stripeAccount
   // Reports read its takings, with no transfer behind it.
   if (stripeAccount && !event.organiser_team_id && !event.organiser_admin_id && event.pitch_id) {
     await adminSupabase.from("venue_transfers").insert({
-      pitch_id: event.pitch_id, booking_id: null, team_id: teamId,
+      // open_match_id is how Reports names the row after its event.
+      pitch_id: event.pitch_id, booking_id: null, team_id: teamId, open_match_id: openMatchId,
       stripe_account_id: stripeAccount, stripe_transfer_id: null,
       amount_pence: buyInPence, status: "paid",
     }).then(({ error }) => {

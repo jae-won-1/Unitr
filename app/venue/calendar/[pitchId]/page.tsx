@@ -7,6 +7,7 @@ import { TimePicker } from "@/components/DateTimePickers";
 import { GenderCategoryPicker } from "@/components/GenderControls";
 import { loadBookingPayments, persistPaidCorrections, type BookingPayment } from "@/lib/venue-payments";
 import { loadVenuePitches, type VenuePitch } from "@/lib/venue-pitches";
+import { findBookingClash } from "@/lib/pitch-day";
 
 // One pitch's calendar. Each pitch has its own (the sidebar lists them), so the
 // columns are always days — a week of them, or one in the day view — and never
@@ -87,6 +88,12 @@ let remembered: { view: "day" | "week"; date: Date } | null = null;
 
 // ── Helpers ───────────────────────────────────────────────────
 const hhmm = (t: string) => t.slice(0, 5);
+
+// Said when a new booking or event would sit on top of one already there.
+function clashMessage(b: { start_time: string; end_time: string | null; booker_name: string | null }): string {
+  const when = `${b.start_time.slice(0, 5)}${b.end_time ? `–${b.end_time.slice(0, 5)}` : ""}`;
+  return `That overlaps ${b.booker_name ? `"${b.booker_name}"` : "a booking"} (${when}). Pick a free time, or cancel that booking first.`;
+}
 
 function timeToSlot(t: string): number {
   const [h, m] = t.split(":").map(Number);
@@ -397,6 +404,9 @@ function AddBookingModal({ pitches, defaults, onSave, onClose }: {
     const matchDate = toInputISO(fromInputISO(form.date));
     const pitch = pitches.find((p) => p.id === form.pitch_id);
 
+    const clash = await findBookingClash(supabase, form.pitch_id, matchDate, form.start_time, form.end_time);
+    if (clash) { setSaving(false); setError(clashMessage(clash)); return; }
+
     const { data, error: dbErr } = await supabase.from("pitch_bookings").insert({
       pitch_id: form.pitch_id,
       booked_by: user.id,
@@ -433,6 +443,9 @@ function AddBookingModal({ pitches, defaults, onSave, onClose }: {
     const matchDate = toInputISO(fromInputISO(form.date));
     const pitch = pitches.find((p) => p.id === form.pitch_id);
     const pricePence = Math.round(Number(omForm.price_per_team || "0") * 100);
+
+    const clash = await findBookingClash(supabase, form.pitch_id, matchDate, form.start_time, form.end_time);
+    if (clash) { setSaving(false); setError(clashMessage(clash)); return; }
 
     // 1) Reserve the slot on the calendar (also blocks /book and syncs to player portal)
     const { data: booking, error: bookErr } = await supabase.from("pitch_bookings").insert({

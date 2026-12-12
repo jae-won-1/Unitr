@@ -97,3 +97,30 @@ export async function loadPitchDay(
   }
   return map;
 }
+
+/**
+ * The booking already on this pitch that [start, end) would overlap, if any —
+ * what the venue portal checks before writing a manual booking or an event's
+ * slot. /api/book/pitch has always refused a taken hour; the portal wrote
+ * straight on top of a paid Uniter booking (found by the 12 Dec e2e run).
+ * Touching ends (18:00–19:00 then 19:00–20:00) are not a clash.
+ */
+export async function findBookingClash(
+  client: SupabaseClient,
+  pitchId: string,
+  date: string,
+  start: string,
+  end: string,
+): Promise<{ id: string; start_time: string; end_time: string | null; booker_name: string | null } | null> {
+  const { data } = await client.from("pitch_bookings")
+    .select("id, start_time, end_time, booker_name")
+    .eq("pitch_id", pitchId).eq("match_date", date).neq("status", "cancelled");
+  const s = toMins(start), e = toMins(end);
+  for (const b of (data ?? []) as { id: string; start_time: string | null; end_time: string | null; booker_name: string | null }[]) {
+    if (!b.start_time) continue;
+    const bs = toMins(b.start_time);
+    const be = b.end_time ? toMins(b.end_time) : bs + 60;
+    if (s < be && bs < e) return { id: b.id, start_time: b.start_time, end_time: b.end_time, booker_name: b.booker_name };
+  }
+  return null;
+}
