@@ -37,7 +37,10 @@ export const FEATURES: Record<Feature, boolean> = {
   pitchBooking: full,
   // In the store release too (user, 10 Dec): paid by team card, no credit.
   // "Lock in a pitch first" reaches the phone's /book for that one path.
-  friendlies: true,
+  // MOBILE BRANCH ONLY (12 Dec): held off on the phone until mobile-friendlies
+  // (the team card / bank checks on Post a Match) is merged — set back to
+  // `true` in that merge. main has `true`; this line must never reach main.
+  friendlies: full,
   ringers: full,
   teamAndVenueEvents: full,
   venues: full,
