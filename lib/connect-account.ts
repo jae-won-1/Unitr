@@ -21,7 +21,15 @@ import type { BankAccountDetails } from "@/lib/team-finance";
 // that shape the account is ready once `capabilities.card_payments` is active.
 //
 // Answers Stripe would otherwise ask the leader for are filled in here, so
-// onboarding is shorter: the business type and what the business does.
+// onboarding is shorter (user, 10 Dec: "only the steps needed to accept
+// payments"): the business type, what the business does, its card category,
+// and — for a person — their name and email from their Uniter account.
+// Stripe shows prefilled answers for the holder to confirm or correct rather
+// than asking them; measured on a test account, name + email take 3 of the
+// 15 questions off the list. Nothing else can be: the holder's phone, date of
+// birth, address and bank account, the terms, and (because Stripe covers
+// losses, so the account has the full dashboard) a Stripe login are what
+// Stripe requires before an account can take a card payment.
 
 type NewAccount = {
   email?: string | null;
@@ -30,15 +38,34 @@ type NewAccount = {
   /** Card-network category: 7997 sports clubs, 7941 athletic fields. */
   mcc: string;
   entityType: "company" | "individual";
+  /** The person the account is for, when entityType is individual: their full name. */
+  personName?: string | null;
   metadata: Record<string, string>;
 };
 
+/**
+ * A full name as Stripe's two fields, or nothing: one word ("NMcaptain") is
+ * more likely a nickname than a legal name, so Stripe asks instead.
+ */
+export function splitPersonName(full: string | null | undefined): { given_name: string; surname: string } | null {
+  const words = (full ?? "").trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return null;
+  return { given_name: words.slice(0, -1).join(" "), surname: words[words.length - 1] };
+}
+
 export async function createConnectAccount(a: NewAccount): Promise<string> {
+  const person = a.entityType === "individual"
+    ? { ...(splitPersonName(a.personName) ?? {}), ...(a.email ? { email: a.email } : {}) }
+    : {};
   const account = await stripe.v2.core.accounts.create({
     dashboard: "full",
     contact_email: a.email ?? undefined,
     display_name: a.name ?? undefined,
-    identity: { country: "gb", entity_type: a.entityType },
+    identity: {
+      country: "gb",
+      entity_type: a.entityType,
+      ...(Object.keys(person).length > 0 ? { individual: person } : {}),
+    },
     configuration: {
       merchant: {
         mcc: a.mcc,

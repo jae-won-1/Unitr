@@ -140,7 +140,8 @@ The first store release (`docs/LAUNCH_PLAN.md`) is narrower than the web, and **
 phone app is narrowed** — the web stays the full app (user, 26 Oct). `lib/launch-scope.ts`
 reads the platform's scope from `lib/app-scope.ts` (`"full"`) or, on the phone, Metro's
 pick of `lib/app-scope.native.ts` (`"v1"`). In v1 `isOn()` is false for `pitchBooking`,
-`friendlies`, `ringers`, `teamAndVenueEvents` and `venues`; the phone leaves those entry
+`ringers`, `teamAndVenueEvents` and `venues` — `friendlies` is on in v1 too (user, 10 Dec;
+the phone's `/book` opens only for Post a Match's "Lock in a pitch first"); the phone leaves those entry
 points out, lists only Uniter-hosted events (`canEnterEvent`, applied in
 `lib/game-feed.ts`), and renders `SwitchedOff` on `/book` and `/post-match` if reached.
 On the web every `isOn()` is true, so the shared `lib/` changes are inert there.
@@ -920,7 +921,14 @@ with the venue portal's payout account,
 account-session secret by `/api/finance/account` action `session`. Stripe's
 hosted page (action `link`) stays as the fallback if the form won't load.
 The questions are Stripe's and can't be dropped — whoever receives the money
-must be identified. **Stripe covers losses** (user, 1 Dec — live mode refuses
+must be identified. Uniter answers what it can at creation
+(`createConnectAccount`): individual, card category, what the team does, and
+the leader's own name (if it is two words or more) and email, which Stripe
+shows to confirm instead of asking — 12 questions left of 15 (user, 10 Dec:
+only the steps needed to accept payments). Both forms collect only what is
+due now (`collection_options` on the hosted page). What is left — phone, date
+of birth, address, bank, terms, and a Stripe login (forced by the full
+dashboard) — Stripe requires before a card payment. **Stripe covers losses** (user, 1 Dec — live mode refuses
 Uniter as losses collector outright): accounts (teams' and venues') are
 created through **Accounts v2** (`createConnectAccount` in
 `lib/connect-account.ts`) as merchants with card payments and the **full

@@ -47,6 +47,8 @@ Get a payments lawyer or Stripe to confirm the structure before launch.
   and fixtures, results entered by staff
 - Team money: linked account, team card, payment requests, Settle Payments /
   Payment Status, the team finance tab
+- **Friendlies** (from 10 Dec): posting matches, challenging, secured posts
+  through "Lock in a pitch first" — see Friendlies join v1 below
 - Calendar and notifications for all of the above
 - Admin: create events, take one down, remove a team, finance view (web)
 
@@ -55,8 +57,7 @@ Get a payments lawyer or Stripe to confirm the structure before launch.
 | Feature | Where it lives |
 |---|---|
 | Booking a pitch | `/book`, `/api/book/pitch`, `/api/book/post` |
-| Posting matches / challenges (friendlies) | `/play/create`, `/play/edit`, `/api/challenges/accept` |
-| Secured posts | `/api/book/post` |
+| Turning an existing booking into a match post | `/api/book/post` |
 | Team-hosted tournaments | `/play/create-tournament` |
 | Venue-hosted events and venue payouts | `/api/tournaments/join` (venue branch), `lib/venue-payout.ts` |
 | Ringers / fill-in games | `/api/ringer/*` |
@@ -77,6 +78,51 @@ points out. Turning the phone into the full app is a one-line change to
 **Hidden, not greyed, in the store build.** This is a deliberate exception to
 the house "greyed rather than hidden" rule: Apple and Google reject apps that
 show unfinished or "coming soon" features, so v1 shows only what works.
+
+## Friendlies join v1 (user, 10 Dec)
+
+The user wants posting matches and challenging other teams in the store
+release. Credit, the reason they were off, is gone: each team pays its half of
+the pitch with its team card, straight to the venue (or, for a secured post, to
+the posting team's linked account). The phone already had the screens, behind
+`isOn("friendlies")`. The plan, done in this order:
+
+1. **Switch** — `friendlies` is on in v1 (`lib/launch-scope.ts`). That alone
+   shows Post a Match (quick nav, My Team), Matches in the game feed with
+   Challenge / Suggest to team, and the Friendlies and Your posts calendar
+   chips. Booking a pitch outright, ringers, team/venue events and venue
+   accounts stay off.
+2. **Secured posts** — "Lock in a pitch first" opens `/book?post=1`, which was
+   behind `pitchBooking`. The phone's `/book` opens for that path only; the
+   Book a Pitch quick-nav item, the booking calendar chip and Turn into Match
+   Post stay off.
+3. **Post a Match says what's missing before posting**, not after a challenger
+   fails: an ordinary post needs the team card (it pays the poster's half
+   off-session — otherwise every accept fails `POSTER_NO_CARD`), and locking in
+   a pitch needs the linked bank account (the challenger's half is paid into it
+   — otherwise `POSTER_NOT_READY`). Each is a line and a button to Team finance.
+4. **The captain's own post** — the fixture sheet offered a greyed "View /
+   edit post — available on the web app", which reads as unfinished in review.
+   The phone gets Take Down Post (`lib/take-down-post.ts`, the web's route)
+   and the web edit page's two edits: description and removing a pitch option.
+5. **Wording** — money copy on these screens says team card / linked bank
+   account, never account balance or credit.
+
+Not code, still needed before submitting with friendlies in:
+
+- **Real venues.** The pitch list is verified pitches only, and item 6 removes
+  the `[TEST]` ones, so a reviewer sees an empty list unless at least one real
+  venue has linked a payout account that takes cards. Verify a pitch only once
+  its venue can take card payments — a post on any other pitch can't be
+  accepted (`VENUE_NOT_READY`).
+- **Terms** — add how friendlies are paid: each team's half charged to its team
+  card at acceptance, paid to the venue (or the posting team), refunded
+  automatically if the match can't stand; nothing after.
+- **Review notes** — pitch hire is a real-world service paid by card, outside
+  in-app purchase (App Store 3.1.3(e) / 3.1.5(a); Play's payments policy).
+- **The 10 Dec refund race** (`lib/friendly-server.ts`, fixed on `main`) must
+  be deployed before any friendly is accepted for real — before it, the
+  challenger was refunded while the match stood.
 
 ## Before submitting
 
