@@ -425,6 +425,9 @@ The session itself is never read off the URL by hand. The client is on supabase-
 route — adding one would mean moving the whole app to PKCE. There is **no migration**: the
 `profiles` insert policy and the `account_type` guard already allow exactly this row.
 Switching the provider on is dashboard work, in `docs/GOOGLE_SIGN_IN.md`.
+The phone does the same round trip in the system sign-in browser and returns to
+`uniter://auth/callback`, which must be on Supabase's redirect allow-list
+(`docs/GOOGLE_SIGN_IN.md` → The phone app).
 
 **Matching by email only works for a confirmed one, and for the same address.** Supabase links
 a Google identity to an existing user only if that user's email was verified. Email
@@ -549,6 +552,13 @@ payments on it the tab is one row naming the bank, opening sort code, last 4,
 payout schedule and a link to the Stripe dashboard
 (`/api/connect/account-status`). **Card bookings are paid straight to it**
 (user, 2 Dec) — see Book.
+
+**A slot holds one booking.** The calendar's manual booking and event listing run
+`findBookingClash` (`lib/pitch-day.ts`) before writing, and refuse anything that overlaps a
+booking already there; `/api/book/pitch` has always refused a taken hour. It's a check in
+the page, not a database constraint. **Cancel Booking only marks the row cancelled**: it
+refunds nothing on a card-paid Uniter booking, and cancelling an event's block leaves the
+`open_matches` listing live (found 12 Dec, not yet decided).
 
 **Settings saves say what happened.** Every tab reports a failed write instead of showing
 "Saved". Opening hours (Schedule) live in `pitch_availability`, created by
