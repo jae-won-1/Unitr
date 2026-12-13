@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
+import { goBack } from "@/lib/back-navigation";
 import {
   loadResultForm, validateResult, submitMatchResult, totalOf, SCORE_CONFLICT_MESSAGE,
   type ResultMatch as Match, type RosterPlayer, type PlayerStats,
@@ -105,7 +106,7 @@ export default function SubmitResultPage({ params }: { params: { matchId: string
   return (
     <div className="flex flex-col min-h-screen px-4 pt-16 pb-8">
       <div className="flex items-center gap-3 mb-5">
-        <button onClick={() => router.back()}>
+        <button onClick={() => goBack(router, `/my-team/match/${params.matchId}`)}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
         </button>
         <div>

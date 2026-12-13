@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
+import { backLinkClick } from "@/lib/back-navigation";
 
 const FORMAT_OPTIONS = ["5-a-side", "7-a-side", "8-a-side", "11-a-side"];
 const SURFACE_OPTIONS = ["Natural Grass", "Artificial Grass (3G)", "Artificial Grass (4G)", "Indoor", "Concrete"];
@@ -92,7 +93,7 @@ export default function RegisterPitchPage() {
     <div className="flex flex-col min-h-screen pt-16 pb-28 px-4">
       {/* Header */}
       <div className="flex items-center gap-3 mb-6">
-        <a href="/pitches">
+        <a onClick={backLinkClick} href="/pitches">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round">
             <path d="M19 12H5M12 5l-7 7 7 7"/>
           </svg>

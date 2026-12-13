@@ -14,6 +14,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useRole } from "@/contexts/RoleContext";
 import TacticsTab from "@/components/my-team/TacticsTab";
 import { loadLeadership } from "@/lib/team-leadership";
+import { backLinkClick } from "@/lib/back-navigation";
 
 export default function TacticsPage() {
   const { user } = useAuth();
@@ -34,7 +35,7 @@ export default function TacticsPage() {
   return (
     <div className="flex flex-col min-h-screen px-4 pt-16 pb-24">
       <div className="flex items-center gap-3 mb-6">
-        <a href="/my-team?tab=tactics" aria-label="Back to My Team">
+        <a onClick={backLinkClick} href="/my-team?tab=tactics" aria-label="Back to My Team">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
         </a>
         <div>

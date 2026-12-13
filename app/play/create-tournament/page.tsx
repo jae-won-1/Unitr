@@ -8,8 +8,10 @@ import { supabase } from "@/lib/supabase";
 import BookPitchPanel from "@/components/BookPitchPanel";
 import { seedAvailabilityFromPoll, squadPlayerIds } from "@/lib/event-availability";
 import { loadLedTeam } from "@/lib/team-leadership";
+import { announceNewGames } from "@/lib/game-feed";
 import { feeOn, UNITER_FEE_ENABLED, UNITER_FEE_LABEL } from "@/lib/uniter-fee";
 import { cardLabel, failed, loadDashboard } from "@/lib/team-finance";
+import { goBack } from "@/lib/back-navigation";
 
 // Captain-hosted tournament creation.
 //   1. The captain books & pays for a multi-hour pitch block upfront with the
@@ -197,6 +199,9 @@ export default function CreateTournamentPage() {
       });
     }
 
+    // Tell teams whose availability this tournament fits (best-effort).
+    await announceNewGames("event", [om.id as string]);
+
     setSaving(false);
     router.push("/calendar?filter=tournaments");
   };
@@ -204,7 +209,7 @@ export default function CreateTournamentPage() {
   return (
     <div className="flex flex-col min-h-screen px-4 pt-16 pb-8">
       <div className="flex items-center gap-3 mb-5">
-        <button onClick={() => router.back()}>
+        <button onClick={() => goBack(router, "/")}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
         </button>
         <div className="flex-1">
@@ -336,7 +341,7 @@ export default function CreateTournamentPage() {
           )}
 
           <div className="flex gap-3 pt-1">
-            <button onClick={() => router.back()} className="flex-1 py-3 rounded-xl border border-border text-sm font-semibold text-text-secondary">Cancel</button>
+            <button onClick={() => goBack(router, "/")} className="flex-1 py-3 rounded-xl border border-border text-sm font-semibold text-text-secondary">Cancel</button>
             <button onClick={handleCreate} disabled={saving}
               className="flex-1 py-3 rounded-btn bg-accent text-white font-bold text-sm disabled:opacity-50 flex items-center justify-center gap-2">
               {saving ? (

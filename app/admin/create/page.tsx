@@ -13,6 +13,7 @@ import { supabase } from "@/lib/supabase";
 import { DatePicker, TimePicker } from "@/components/DateTimePickers";
 import { GenderCategoryPicker } from "@/components/GenderControls";
 import type { GenderCategory } from "@/lib/gender";
+import { announceNewGames } from "@/lib/game-feed";
 
 const FORMATS = ["5-a-side", "7-a-side", "8-a-side", "11-a-side"];
 const LEVELS = ["Mixed", "Casual", "Competitive"];
@@ -69,7 +70,7 @@ export default function AdminCreateEventPage() {
     const { data: profile } = await supabase.from("profiles")
       .select("full_name").eq("id", user.id).maybeSingle();
 
-    const { error: omErr } = await supabase.from("open_matches").insert({
+    const { data: om, error: omErr } = await supabase.from("open_matches").insert({
       pitch_id: null,
       venue_owner_id: null,
       organiser_admin_id: user.id,
@@ -90,7 +91,7 @@ export default function AdminCreateEventPage() {
       status: "open",
       booking_id: null,
       gender_category: genderCategory,
-    });
+    }).select("id").single();
 
     setSaving(false);
     if (omErr) {
@@ -103,6 +104,8 @@ export default function AdminCreateEventPage() {
       );
       return;
     }
+    // Tell teams whose availability this event fits (best-effort).
+    await announceNewGames("event", [om?.id as string | undefined]);
     router.push("/admin");
   };
 

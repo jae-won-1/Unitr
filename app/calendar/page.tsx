@@ -12,6 +12,7 @@ import {
 import { fmtKickoff } from "@/lib/match-dates";
 import { OUTCOME_TEXT } from "@/lib/match-results";
 import AvailabilityButtons from "@/components/AvailabilityButtons";
+import { writeUrlParam } from "@/lib/url-tab";
 
 // The Calendar owns every commitment the viewer has, upcoming and past. It
 // replaced the Play page, whose discovery feed the home screen had already
@@ -256,6 +257,8 @@ export default function CalendarPage() {
 
   const [filter, setFilter] = useState<Filter>("all");
   const [dateKey, setDateKey] = useState<string | null>(null);
+  // Set once ?filter= / ?date= have been read, so writing them back can start.
+  const [urlRead, setUrlRead] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [detail, setDetail] = useState<CalendarEntry | null>(null);
 
@@ -287,7 +290,17 @@ export default function CalendarPage() {
     if (isFilter(f)) setFilter(f);
     const d = params.get("date");
     if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDateKey(d);
+    setUrlRead(true);
   }, []);
+
+  // …and written back as they change, so Back from a fixture's page returns
+  // to the same filter and day (lib/url-tab.ts). Only after the read above,
+  // or the first render's defaults would wipe a deep link before it is read.
+  useEffect(() => {
+    if (!urlRead) return;
+    writeUrlParam("filter", filter === "all" ? null : filter);
+    writeUrlParam("date", dateKey);
+  }, [urlRead, filter, dateKey]);
 
   // Someone who isn't a captain has no posts to filter to, so the option would
   // only ever resolve to an empty list.

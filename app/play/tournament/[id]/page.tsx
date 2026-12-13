@@ -16,6 +16,7 @@ import { takeDownEvent } from "@/lib/take-down-event";
 import { kickTeamFromEvent } from "@/lib/kick-team";
 import { withOptionalColumn } from "@/lib/optional-column";
 import { TimePicker } from "@/components/DateTimePickers";
+import { goBack } from "@/lib/back-navigation";
 
 // Event detail + management — tournaments, leagues and admin-hosted friendlies
 // (all open_matches rows). The organiser (the hosting team's captain, the venue
@@ -500,7 +501,7 @@ export default function TournamentDetailPage() {
   return (
     <div className="flex flex-col min-h-screen px-4 pt-16 pb-24">
       <div className="flex items-center gap-3 mb-5">
-        <button onClick={() => router.back()}>
+        <button onClick={() => goBack(router, "/")}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>
         </button>
         <div className="flex-1 min-w-0">

@@ -18,6 +18,8 @@ import PayRequestSheet from "@/components/finance/PayRequestSheet";
 import SettleMatchFees from "@/components/finance/SettleMatchFees";
 import TeamCardPanel from "@/components/finance/TeamCardPanel";
 import dynamic from "next/dynamic";
+import { backLinkClick } from "@/lib/back-navigation";
+import { useUrlTab } from "@/lib/url-tab";
 
 // Stripe's embedded onboarding needs a browser, so it never renders on the server.
 const ConnectOnboardingSheet = dynamic(() => import("@/components/ConnectOnboardingSheet"), { ssr: false });
@@ -359,7 +361,7 @@ export default function TeamFinancePage() {
 
   const [dashboard, setDashboard] = useState<FinanceDashboard | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"dashboard" | "settle">("dashboard");
+  const [tab, setTab] = useUrlTab<"dashboard" | "settle">("tab", ["dashboard", "settle"], "dashboard");
   const [filter, setFilter] = useState<FinanceFilter>(DEFAULT_FILTER);
   const [showFilter, setShowFilter] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -437,7 +439,7 @@ export default function TeamFinancePage() {
     if (!LINKED_FINANCE || !teamId) return;
     const connect = new URLSearchParams(window.location.search).get("connect");
     if (!connect) return;
-    window.history.replaceState(null, "", "/my-team/finance");
+    window.history.replaceState(window.history.state, "", "/my-team/finance");
     (async () => {
       const res = await accountAction(teamId, "refresh");
       if (failed(res)) setNotice(res.error);
@@ -456,7 +458,7 @@ export default function TeamFinancePage() {
 
   const header = (
     <div className="flex items-center gap-3 mb-5">
-      <a href="/" aria-label="Back to Home">
+      <a onClick={backLinkClick} href="/" aria-label="Back to Home">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
       </a>
       <div className="flex-1 min-w-0">

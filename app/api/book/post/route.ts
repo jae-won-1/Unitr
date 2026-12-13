@@ -5,6 +5,7 @@ import { isKickoffPast } from "@/lib/match-dates";
 import { pitchFormatFor } from "@/lib/formations";
 import { dayNameOf } from "@/lib/pitch-day";
 import { securedBookingPence } from "@/lib/secured-booking";
+import { notifyAvailabilityMatches } from "@/lib/availability-alerts-server";
 
 // Turn a paid pitch booking into a secured match post — the Calendar's
 // "Turn into Match Post" (FixtureDetailSheet).
@@ -80,6 +81,9 @@ export async function POST(req: NextRequest) {
     }
 
     await adminSupabase.from("pitch_bookings").update({ post_id: post.id }).eq("id", booking.id);
+    // Tell teams whose availability this fits — best-effort, the post stands.
+    await notifyAvailabilityMatches("post", [post.id as string])
+      .catch((e) => console.error("book/post: availability alerts failed:", e));
     return NextResponse.json({ ok: true, postId: post.id });
   } catch (err) {
     console.error("book/post error:", err);

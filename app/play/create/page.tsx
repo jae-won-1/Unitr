@@ -10,6 +10,9 @@ import BookPitchPanel from "@/components/BookPitchPanel";
 import { loadLedTeam } from "@/lib/team-leadership";
 import { UNITER_FEE_RATE } from "@/lib/uniter-fee";
 import { buildMatchPostRows } from "@/lib/match-post";
+import { announceNewGames } from "@/lib/game-feed";
+import ExistingFitsHint from "@/components/ExistingFitsHint";
+import { goBack } from "@/lib/back-navigation";
 
 type ConfirmedDate = {
   id: string;
@@ -268,9 +271,12 @@ export default function CreateMatchPage() {
     // shared with the mobile app.
     const inserts = buildMatchPostRows(team, user.id, datesToPost, pitchOptions, description);
 
-    const { error: insertError } = await supabase.from("match_posts").insert(inserts);
+    const { data: created, error: insertError } = await supabase.from("match_posts").insert(inserts).select("id");
 
     if (insertError) { setLoading(false); setError(insertError.message); return; }
+
+    // Tell teams whose availability these posts fit (best-effort, never throws).
+    await announceNewGames("post", (created ?? []).map((r) => r.id as string));
 
     setLoading(false);
     localStorage.removeItem("unitr_confirmed_dates");
@@ -320,7 +326,7 @@ export default function CreateMatchPage() {
   return (
     <div className="flex flex-col min-h-screen px-4 pt-16 pb-8">
       <div className="flex items-center gap-3 mb-5">
-        <button onClick={() => router.back()}>
+        <button onClick={() => goBack(router, "/")}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M19 12H5M12 5l-7 7 7 7" />
           </svg>
@@ -345,6 +351,10 @@ export default function CreateMatchPage() {
             Tournament
           </button>
         </div>
+
+        {/* Games already on the feed near the squad's poll dates — join one
+            instead of posting. Renders nothing when there are none. */}
+        {team && user && <ExistingFitsHint teamId={team.id} userId={user.id} />}
 
         {/* Lock in a pitch first? — Yes opens the Book tab as a popup right here */}
         <div className="bg-accent/5 border border-accent/20 rounded-2xl p-4">
@@ -586,7 +596,7 @@ export default function CreateMatchPage() {
 
         {/* Actions */}
         <div className="flex gap-3 pt-2">
-          <button onClick={() => router.back()}
+          <button onClick={() => goBack(router, "/")}
             className="flex-1 py-3 rounded-xl border border-border text-sm font-semibold text-text-secondary">
             Cancel
           </button>

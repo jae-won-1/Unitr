@@ -31,6 +31,8 @@ import {
   EMPTY_TACTICS, type TeamTournamentFixture, type FixtureTactics,
 } from "@/lib/tournament-match";
 import { loadLeadership } from "@/lib/team-leadership";
+import { backLinkClick } from "@/lib/back-navigation";
+import { useUrlTab } from "@/lib/url-tab";
 
 // `format` is the organiser's "how many a side" for the whole tournament — one
 // answer for every game in it, the same way one buy-in covers them all.
@@ -86,7 +88,7 @@ export default function ManageTournamentFixturePage({ params }: { params: { fixt
   const [myTeamName, setMyTeamName] = useState<string>("Your team");
   const [isCaptain, setIsCaptain] = useState(false);
   const [squad, setSquad] = useState<SquadMember[]>([]);
-  const [tab, setTab] = useState<Tab>("info");
+  const [tab, setTab] = useUrlTab<Tab>("tab", TABS.map((t) => t.key), "info");
 
   const [tactics, setTactics] = useState<FixtureTactics>({ ...EMPTY_TACTICS });
   const [tacticsAvailable, setTacticsAvailable] = useState(true);
@@ -222,7 +224,7 @@ export default function ManageTournamentFixturePage({ params }: { params: { fixt
       {/* Back goes to the tournament, not My Team: the fixture only makes sense
           inside its schedule, and that's where the score gets entered. */}
       <div className="flex items-center gap-3 mb-5">
-        <a href={`/play/tournament/${fixture.openMatchId}`} aria-label="Back to tournament">
+        <a onClick={backLinkClick} href={`/play/tournament/${fixture.openMatchId}`} aria-label="Back to tournament">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
         </a>
         <div className="flex-1 min-w-0">

@@ -8,6 +8,7 @@ import CoCaptainsPanel from "@/components/my-team/CoCaptainsPanel";
 import TeamDetailsPanel from "@/components/my-team/TeamDetailsPanel";
 import { loadLeadership } from "@/lib/team-leadership";
 import { LINKED_FINANCE } from "@/lib/finance-mode";
+import { backLinkClick } from "@/lib/back-navigation";
 
 // Team Settings covers what the team told us at registration — name, location,
 // level, players per side, description (TeamDetailsPanel) — plus the invite
@@ -87,7 +88,7 @@ export default function TeamSettingsPage() {
   return (
     <div className="flex flex-col min-h-screen px-4 pt-16 pb-8">
       <header className="flex items-center gap-3 mb-8">
-        <a href="/my-team" className="w-9 h-9 rounded-full bg-surface-2 border border-border flex items-center justify-center">
+        <a onClick={backLinkClick} href="/my-team" className="w-9 h-9 rounded-full bg-surface-2 border border-border flex items-center justify-center">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M19 12H5M12 5l-7 7 7 7" />
           </svg>

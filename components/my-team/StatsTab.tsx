@@ -12,6 +12,7 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
+import { useUrlTab } from "@/lib/url-tab";
 import {
   loadTeamStats, loadSquadStats, type TeamStats, type PlayerStats,
   EMPTY_TEAM_STATS, emptyPlayerStats,
@@ -65,7 +66,7 @@ export default function StatsTab({
   userId: string;
   isCaptain: boolean;
 }) {
-  const [sub, setSub] = useState<SubTab>("team");
+  const [sub, setSub] = useUrlTab<SubTab>("stat", ["team", "mine", "players"], "team");
   const [team, setTeam] = useState<TeamStats>(EMPTY_TEAM_STATS);
   const [squad, setSquad] = useState<SquadRow[]>([]);
   const [loading, setLoading] = useState(true);

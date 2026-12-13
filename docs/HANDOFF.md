@@ -14,7 +14,59 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   The phone keeps one Members list with join requests on top; Scout and
   Watchlist have no phone screen (the Transfer Market is its own screen).
 
-## Latest — 2026-12-12 (overnight), Claude Code: phone Google sign-in, venue e2e
+- **Games that fit the poll (12 Dec)** — CLAUDE.md → Availability → Games that fit the
+  poll. Shared and shape-stable: `lib/availability-match.ts` (new, pure),
+  `lib/game-feed.ts` (adds `useTeamAvailability`, `postWhenWhere`, `eventWhenWhere`,
+  `announceNewGames`; `Tournament` gains `pitchAddress`). To port: the phone feed's
+  "Fits your availability" section and card badges; Post a Match's hint; and **every phone
+  screen that inserts a match post or event must call `announceNewGames`** with the new
+  ids, or phone-created games never notify. The bell is server-side, so phone users already
+  receive the alerts once the web is deployed — including for venue/team events the v1
+  phone can't enter (decide whether to filter those).
+
+## Latest — 2026-12-13, Claude Code: back arrows return to the previous screen
+
+**Committed, not pushed** (`main`). Phone port in progress on `mobile`.
+
+- Bug: Transfer Market's back arrow went to `/my-team` (opens on Manage Match). Same
+  pattern on ~20 screens; `router.back()` screens left the app when opened fresh.
+  Fixed with `lib/back-navigation.ts` + `components/BackNavigationTracker.tsx` (rule in
+  CLAUDE.md → Conventions → Back goes back). Fallbacks kept as each arrow's href; Transfer
+  Market and Squad now fall back to `/my-team?tab=members`.
+- Tabs moved into the URL with `lib/url-tab.ts` (list in CLAUDE.md), so going back lands on
+  the tab you left. My Team's own replaceState passed `null` as history state; it (and
+  Team finance's) now keeps Next's state.
+- Not changed: auth pages' forgot/reset links, venue portal tabs (nothing navigates away
+  from them), the pitches map/list toggle, "Back to …" links on error states.
+- Checked: `tsc`, lint (no new warnings), `npm run build`, and the back-stack logic run
+  against simulated journeys (fresh tab from a notification, Home → My Team → Transfer →
+  back → back, refresh). **Not clicked through in a browser** (needs a signed-in session).
+- Phone: not affected — expo-router has its own stack. Nothing to port.
+
+## Earlier — 2026-12-12, Claude Code: games that fit the availability poll
+
+**Committed (8e64efb), not pushed, nothing deployed.**
+
+- Ranks open match posts and events against the team's live availability poll by time
+  (exact / close / near) and text location; a "Fits your availability" section tops Home's
+  feed; Post a Match lists existing fits; leaders get a bell notification when a new post or
+  event fits their poll. Design and rules in CLAUDE.md.
+- New: `lib/availability-match.ts`, `lib/availability-alerts-server.ts`,
+  `app/api/availability/alerts/route.ts`, `components/ExistingFitsHint.tsx`. Changed:
+  `GameFeed`, `lib/game-feed.ts`, the six creation paths (`/play/create`,
+  `/play/create-tournament`, `/admin/create`, venue calendar, `/api/book/pitch`,
+  `/api/book/post`).
+- Checked: `tsc`, lint (no new warnings), `npm run build`; the scoring module run against
+  hand-made polls/games (legacy dates, 12h times, past and zero-yes dates, tiers, location
+  scores, ranking). **Not run in a browser and no notification written** — the database is
+  live, and reading it from here was refused, so the real poll data was not inspected.
+- No SQL migration: it uses `notifications` (open insert, written on the service key here)
+  and existing columns.
+- Open: location is word/postcode matching, not distance (geocoding team locations would
+  fix it); a poll created after a game is posted raises no alert; `/?game=<id>` doesn't
+  scroll Home to the post.
+
+## Earlier — 2026-12-12 (overnight), Claude Code: phone Google sign-in, venue e2e
 
 **Pushed 12 Dec** (user added the redirect URL): `main` 7ba4e59 (also carries
 the 10 Dec commits, incl. the friendly refund fix), `mobile` 780e533. Android

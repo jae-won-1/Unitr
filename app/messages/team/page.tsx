@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/lib/supabase";
 import { loadLeadership } from "@/lib/team-leadership";
+import { backLinkClick } from "@/lib/back-navigation";
 import {
   CHAT_MIGRATION_HINT,
   leaveChat,
@@ -204,7 +205,7 @@ export default function TeamChatPage() {
     <div className="flex flex-col h-chat mt-14 pt-2 pb-2">
       {/* ── Header ── */}
       <div className="flex items-center gap-3 px-4 mb-4 flex-shrink-0">
-        <a href="/messages" aria-label="Back to messages">
+        <a onClick={backLinkClick} href="/messages" aria-label="Back to messages">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
         </a>
         <div className="flex-1 min-w-0">

@@ -8,6 +8,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { pitchFormatFor } from "@/lib/formations";
 import { loadLedTeam } from "@/lib/team-leadership";
 import { UNITER_FEE_ENABLED, UNITER_FEE_LABEL, UNITER_FEE_RATE } from "@/lib/uniter-fee";
+import { backLinkClick } from "@/lib/back-navigation";
 import "leaflet/dist/leaflet.css";
 
 // Leaflet must be client-only — no SSR
@@ -751,7 +752,7 @@ function PitchesContent() {
     <div className="flex flex-col min-h-screen pt-16 pb-40">
       {/* Header */}
       <div className="flex items-center gap-3 px-4 mb-4">
-        <a href={selectMode ? "/play/create" : "/"}>
+        <a onClick={backLinkClick} href={selectMode ? "/play/create" : "/"}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
         </a>
         <div className="flex-1">

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/lib/supabase";
+import { backLinkClick } from "@/lib/back-navigation";
 
 type Message = {
   id: string;
@@ -84,7 +85,7 @@ export default function ThreadPage({ params }: { params: { otherId: string } }) 
     // list scroll instead of the whole page. See globals.css.
     <div className="flex flex-col h-chat mt-14 pt-2 pb-2">
       <div className="flex items-center gap-3 px-4 mb-4 flex-shrink-0">
-        <a href="/messages">
+        <a onClick={backLinkClick} href="/messages">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
         </a>
         <p className="font-bold text-lg">{name}</p>
