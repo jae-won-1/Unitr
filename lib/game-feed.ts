@@ -14,9 +14,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { authedPost } from "@/lib/authed-fetch";
 import { fmtKickoff, isKickoffPast } from "@/lib/match-dates";
 import { rowCategory, type GenderCategory } from "@/lib/gender";
 import { canEnterEvent, isUniterEvent } from "@/lib/launch-scope";
+import { loadTeamAvailability, type GameWhenWhere, type TeamAvailability } from "@/lib/availability-match";
 
 // ── Types ─────────────────────────────────────────────────────
 
@@ -57,6 +59,8 @@ export type Tournament = {
   // 'tournament' | 'league' | 'match' — this tab carries all multi-team events.
   matchType: string;
   pitchName: string;
+  /** The pitch's address, when the event names a pitch — for location matching. */
+  pitchAddress: string | null;
   matchDate: string;
   startTime: string;
   format: string | null;
@@ -163,9 +167,9 @@ export function useOpenTournaments(teamId: string | null) {
 
   useEffect(() => {
     async function load() {
-      const baseCols = "id, title, match_type, pitch_name, match_date, start_time, format, skill_level, price_per_team_pence, max_teams, organiser_team_id, organiser_team_name";
+      const baseCols = "id, title, match_type, pitch_id, pitch_name, match_date, start_time, format, skill_level, price_per_team_pence, max_teams, organiser_team_id, organiser_team_name";
       let { data: oms, error: omErr } = await supabase.from("open_matches")
-        .select(`${baseCols}, organiser_admin_id, organiser_admin_name, gender_category`)
+        .select(`${baseCols}, organiser_admin_id, organiser_admin_name, venue_address, gender_category`)
         .in("match_type", ["tournament", "league", "match"])
         .neq("status", "cancelled")
         .order("match_date", { ascending: true });
@@ -177,7 +181,7 @@ export function useOpenTournaments(teamId: string | null) {
           .in("match_type", ["tournament", "league", "match"])
           .neq("status", "cancelled")
           .order("match_date", { ascending: true });
-        oms = (legacy ?? []).map((m) => ({ ...m, organiser_admin_id: null, organiser_admin_name: null, gender_category: null }));
+        oms = (legacy ?? []).map((m) => ({ ...m, organiser_admin_id: null, organiser_admin_name: null, venue_address: null, gender_category: null }));
       }
 
       // Hide the viewer's own hosted events; the !teamId branch keeps venue- and
@@ -196,6 +200,14 @@ export function useOpenTournaments(teamId: string | null) {
         for (const inv of invites ?? []) discountByTournament.set(inv.open_match_id as string, inv.discount_pence ?? 0);
       }
 
+      // Pitch addresses, for matching an event against a poll's location.
+      const pitchIds = [...new Set(active.map((m) => m.pitch_id as string | null).filter(Boolean))] as string[];
+      const addressByPitch = new Map<string, string>();
+      if (pitchIds.length > 0) {
+        const { data: pitches } = await supabase.from("pitches").select("id, address").in("id", pitchIds);
+        for (const p of pitches ?? []) if (p.address) addressByPitch.set(p.id as string, p.address as string);
+      }
+
       const withCounts = await Promise.all(active.map(async (m) => {
         const { data: joined } = await supabase.from("open_match_teams")
           .select("team_id").eq("open_match_id", m.id);
@@ -205,6 +217,8 @@ export function useOpenTournaments(teamId: string | null) {
           title: m.title,
           matchType: m.match_type ?? "tournament",
           pitchName: m.pitch_name,
+          // A venue's pitch has an address; Uniter's own events type theirs in.
+          pitchAddress: (m.pitch_id && addressByPitch.get(m.pitch_id as string)) || m.venue_address || null,
           matchDate: m.match_date,
           startTime: m.start_time,
           format: m.format,
@@ -235,4 +249,54 @@ export function useOpenTournaments(teamId: string | null) {
   ));
 
   return { tournaments, loading, markJoined };
+}
+
+// ── Availability fit ──────────────────────────────────────────
+// The viewer's team's live poll, as slots lib/availability-match.ts can score
+// games against. Null with no team, no poll, or no date in it still ahead.
+export function useTeamAvailability(teamId: string | null) {
+  const [availability, setAvailability] = useState<TeamAvailability | null>(null);
+  const [loading, setLoading] = useState(Boolean(teamId));
+
+  useEffect(() => {
+    if (!teamId) { setAvailability(null); setLoading(false); return; }
+    let live = true;
+    setLoading(true);
+    loadTeamAvailability(supabase, teamId)
+      .then((a) => { if (live) setAvailability(a); })
+      .catch(() => { if (live) setAvailability(null); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [teamId]);
+
+  return { availability, loading };
+}
+
+/** A match post as the matcher sees it: kickoff plus every place it names. */
+export function postWhenWhere(p: MatchPost): GameWhenWhere {
+  return {
+    date: p.match_date,
+    time: p.match_time,
+    places: [p.location, ...p.pitchOptions.flatMap((o) => [o.name, o.address])],
+  };
+}
+
+export function eventWhenWhere(t: Tournament): GameWhenWhere {
+  return { date: t.matchDate, time: t.startTime, places: [t.pitchName, t.pitchAddress ?? ""] };
+}
+
+/**
+ * After creating games from the browser or the phone, ask the server to tell
+ * the teams whose availability they fit (/api/availability/alerts). Never
+ * throws: the game is posted either way, and a missed alert is not worth an
+ * error on the poster's screen. Not awaited by callers that navigate away.
+ */
+export async function announceNewGames(kind: "post" | "event", ids: (string | null | undefined)[]): Promise<void> {
+  const clean = ids.filter(Boolean) as string[];
+  if (clean.length === 0) return;
+  try {
+    await authedPost("/api/availability/alerts", { kind, ids: clean });
+  } catch {
+    // Alerts are best-effort.
+  }
 }

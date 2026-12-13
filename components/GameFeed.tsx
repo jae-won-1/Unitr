@@ -14,6 +14,9 @@ import {
   useSuggestions,
   useOpenMatchPosts,
   useOpenTournaments,
+  useTeamAvailability,
+  postWhenWhere,
+  eventWhenWhere,
   type MatchPost,
   type PitchOption,
   type Tournament,
@@ -22,6 +25,7 @@ import {
 import { matchesGenderFilter, wrongCategoryReason, type GenderCategory, type GenderFilter } from "@/lib/gender";
 import { defaultGenderFilter, useViewerGender } from "@/lib/viewer-gender";
 import { GenderBadge, GenderFilterChips } from "@/components/GenderControls";
+import { bestFit, compareFits, fitBadge, fitDetail, type AvailabilityFit } from "@/lib/availability-match";
 
 export type { MatchPost, PitchOption, Tournament };
 
@@ -176,12 +180,28 @@ function WrongCategory({ reason, compact = false }: { reason: string; compact?: 
   );
 }
 
+// How a game fits the team's availability poll (lib/availability-match.ts).
+// The badge is the headline; the line under it says which poll slot and how far
+// off, so "close" is never a mystery.
+function FitBadge({ fit }: { fit: AvailabilityFit }) {
+  return (
+    <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full whitespace-nowrap ${
+      fit.tier === "near" ? "bg-accent/10 text-accent-ink border border-accent/30" : "bg-accent-2 text-white"}`}>
+      {fitBadge(fit)}
+    </span>
+  );
+}
+
+function FitDetail({ fit }: { fit: AvailabilityFit }) {
+  return <p className="text-[11px] font-semibold text-accent-ink truncate">{fitDetail(fit)}</p>;
+}
+
 // ── Cards ─────────────────────────────────────────────────────
 // The rebrand turns the feed row on its side: a pitch thumbnail on the left,
 // and everything else in one column that ends with the price and the action on
 // a single baseline. The badge slot carries whichever signal the post actually
 // has — a secured pitch, or a date the squad already said it can make.
-function MatchPostCard({ post, children }: { post: MatchPost; children: React.ReactNode }) {
+function MatchPostCard({ post, fit, children }: { post: MatchPost; fit?: AvailabilityFit | null; children: React.ReactNode }) {
   // Format and fee come off the pitch options; a post can carry several, so the
   // cheapest is quoted as a "from". This is the *pitch* fee, not a per-player
   // share — splitting it needs a confirmed squad, which an open post has not got.
@@ -197,15 +217,15 @@ function MatchPostCard({ post, children }: { post: MatchPost; children: React.Re
       <div className="flex-1 min-w-0 flex flex-col gap-1">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-[15px] font-extrabold text-accent-ink">{post.match_time}</span>
-          {post.pitchSecured ? (
+          {post.pitchSecured && (
             <span className="text-[10px] font-extrabold bg-surface-2 text-text-primary px-2 py-0.5 rounded-full">PITCH SECURED</span>
-          ) : post.availabilityMatch ? (
-            <span className="text-[10px] font-extrabold bg-accent-2 text-white px-2 py-0.5 rounded-full">MATCHES AVAILABILITY</span>
-          ) : null}
+          )}
+          {fit && <FitBadge fit={fit} />}
           <GenderBadge category={post.genderCategory} />
         </div>
         <p className="text-base font-bold tracking-[-0.01em] uppercase truncate">{post.team}</p>
         <p className="text-xs font-medium text-text-secondary truncate">{meta}</p>
+        {fit && <FitDetail fit={fit} />}
         <div className="flex items-center justify-between gap-2 mt-auto pt-1">
           {cheapest ? (
             <span className="text-[15px] font-extrabold whitespace-nowrap">
@@ -250,7 +270,7 @@ const EVENT_TYPE_LABEL: Record<string, string> = { tournament: "Tournament", lea
 // action block: an entered event that still offers its buy-in — or, for a squad
 // player, a "Suggest to team" on a game the captain already entered — is the
 // feed disagreeing with the Calendar about the same fixture.
-function TournamentPostCard({ t, entered, children }: { t: Tournament; entered: boolean; children: React.ReactNode }) {
+function TournamentPostCard({ t, entered, fit, children }: { t: Tournament; entered: boolean; fit?: AvailabilityFit | null; children: React.ReactNode }) {
   const spotsLeft = Math.max(0, t.maxTeams - t.joinedCount);
   return (
     <div className={`bg-surface shadow-card rounded-card p-4 border ${entered ? "border-accent/50" : "border-border"}`}>
@@ -263,6 +283,12 @@ function TournamentPostCard({ t, entered, children }: { t: Tournament; entered: 
         <div className="flex-1 min-w-0">
           <p className="text-sm font-bold truncate">{t.title}</p>
           <p className="text-xs text-text-secondary truncate mt-0.5">{t.pitchName}</p>
+          {fit && (
+            <div className="mt-1.5 space-y-1">
+              <FitBadge fit={fit} />
+              <FitDetail fit={fit} />
+            </div>
+          )}
         </div>
         <div className="flex flex-col items-end gap-1 flex-shrink-0">
           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-surface text-text-secondary border-border">
@@ -435,6 +461,10 @@ export default function GameFeed({ teamId, userId, canAct = false, matchesHeader
   const { posts: allPosts, loading: postsLoading, removePost } = useOpenMatchPosts(teamId);
   const { tournaments: allTournaments, loading: tLoading, markJoined } = useOpenTournaments(teamId);
   const { suggested, unavailable, suggest } = useSuggestions(teamId, userId);
+  // The team's live availability poll — games near its dates are lifted into
+  // their own section at the top, so a captain sees what already exists before
+  // posting a match of their own.
+  const { availability } = useTeamAvailability(teamId);
   // Men's / Women's / All. Opens on the viewer's team's category (their own
   // gender if teamless) — lib/gender.ts. A game of the other category can still
   // be browsed under All, but its action is greyed: the database refuses a team
@@ -475,11 +505,80 @@ export default function GameFeed({ teamId, userId, canAct = false, matchesHeader
     return merged;
   })();
 
+  // ── Fits your availability ──
+  // Only games the team could actually take: the right category, not already
+  // entered, not full. Everything else stays in its usual section, unranked.
+  const postFit = new Map<string, AvailabilityFit>();
+  for (const p of visiblePosts) {
+    if (wrongFor(p.genderCategory)) continue;
+    const fit = bestFit(availability, postWhenWhere(p));
+    if (fit) postFit.set(p.id, fit);
+  }
+  const eventFit = new Map<string, AvailabilityFit>();
+  for (const t of visibleTournaments) {
+    const entered = Boolean(teamId && t.joinedTeamIds.includes(teamId));
+    if (entered || wrongFor(t.genderCategory) || t.joinedCount >= t.maxTeams) continue;
+    const fit = bestFit(availability, eventWhenWhere(t));
+    if (fit) eventFit.set(t.id, fit);
+  }
+  type FitItem = { kind: "post"; post: MatchPost; fit: AvailabilityFit } | { kind: "event"; t: Tournament; fit: AvailabilityFit };
+  const fits: FitItem[] = [
+    ...(showMatches ? visiblePosts.filter((p) => postFit.has(p.id)).map((post) => ({ kind: "post" as const, post, fit: postFit.get(post.id)! })) : []),
+    ...(showTournaments ? visibleTournaments.filter((t) => eventFit.has(t.id)).map((t) => ({ kind: "event" as const, t, fit: eventFit.get(t.id)! })) : []),
+  ].sort((a, b) => compareFits(a.fit, b.fit));
+  const restPosts = visiblePosts.filter((p) => !(showMatches && postFit.has(p.id)));
+  const restTournaments = visibleTournaments.filter((t) => !(showTournaments && eventFit.has(t.id)));
+  const fitsLoading = (showMatches && postsLoading) || (showTournaments && tLoading);
+
   // Empty sections are dropped in All rather than stacking three "nothing here"
   // cards; narrowed to one type, the empty state is the whole answer and stays.
   const matchesEmpty = visiblePosts.length === 0;
   const tournamentsEmpty = visibleTournaments.length === 0;
   const nothingAtAll = showAll && matchesEmpty && tournamentsEmpty;
+
+  function renderPost(p: MatchPost, fit: AvailabilityFit | null) {
+    const wrong = wrongFor(p.genderCategory);
+    return (
+      <MatchPostCard key={p.id} post={p} fit={fit}>
+        {wrong
+          ? <WrongCategory reason={wrong} compact />
+          : canAct
+            ? <ChallengeButton post={p} onMatched={removePost} />
+            : <SuggestButton postId={p.id} kind="match" suggested={suggested.has(p.id)} unavailable={unavailable} onSuggest={suggest} compact />}
+      </MatchPostCard>
+    );
+  }
+
+  function renderEvent(t: Tournament, fit: AvailabilityFit | null) {
+    // One test, both roles. It used to live inside the captain's button, so a
+    // squad player was still offered "Suggest to team" on an event their own
+    // team had already bought into.
+    const entered = Boolean(teamId && t.joinedTeamIds.includes(teamId));
+    const wrong = wrongFor(t.genderCategory);
+    return (
+      <TournamentPostCard key={t.id} t={t} entered={entered} fit={fit}>
+        {entered
+          ? <EnteredTournamentActions t={t} />
+          : wrong
+          ? (
+            <div className="space-y-2">
+              <WrongCategory reason={wrong} />
+              <ViewScheduleLink id={t.id} />
+            </div>
+          )
+          : canAct
+            ? (
+              <EnterTournamentButton
+                t={t}
+                teamId={teamId}
+                teamName={teamName}
+                onJoined={() => teamId && markJoined(t.id, teamId)}
+              />
+            )
+            : <SuggestButton postId={t.id} kind="tournament" suggested={suggested.has(t.id)} unavailable={unavailable} onSuggest={suggest} />}
+      </TournamentPostCard>
+    );
+  }
 
   return (
     <section className="space-y-4">
@@ -495,6 +594,22 @@ export default function GameFeed({ teamId, userId, canAct = false, matchesHeader
           whenever matches are in view, above the type sections. */}
       {showMatches && !postsLoading && matchesHeader}
 
+      {/* Games near the squad's poll dates, best first and of any type — the
+          answer to "does a game that suits us already exist?" before posting. */}
+      {!fitsLoading && fits.length > 0 && (
+        <div className="space-y-4">
+          <div>
+            <SectionLabel>Fits your availability</SectionLabel>
+            <p className="text-[11px] text-text-secondary mt-1">
+              {canAct
+                ? "Close to the dates your squad can play. Join one instead of posting your own."
+                : "Close to the dates your squad can play. Suggest one to your captain."}
+            </p>
+          </div>
+          {fits.map((f) => f.kind === "post" ? renderPost(f.post, f.fit) : renderEvent(f.t, f.fit))}
+        </div>
+      )}
+
       {showMatches && (
         postsLoading ? (
           <FeedSpinner />
@@ -509,21 +624,10 @@ export default function GameFeed({ teamId, userId, canAct = false, matchesHeader
                 : "Posts from other teams looking for an opponent show up here."}
             />
           )
-        ) : (
+        ) : restPosts.length === 0 ? null : (
           <div className="space-y-4">
             {showAll && <SectionLabel>Matches</SectionLabel>}
-            {visiblePosts.map((p) => {
-              const wrong = wrongFor(p.genderCategory);
-              return (
-                <MatchPostCard key={p.id} post={p}>
-                  {wrong
-                    ? <WrongCategory reason={wrong} compact />
-                    : canAct
-                      ? <ChallengeButton post={p} onMatched={removePost} />
-                      : <SuggestButton postId={p.id} kind="match" suggested={suggested.has(p.id)} unavailable={unavailable} onSuggest={suggest} compact />}
-                </MatchPostCard>
-              );
-            })}
+            {restPosts.map((p) => renderPost(p, null))}
           </div>
         )
       )}
@@ -542,39 +646,10 @@ export default function GameFeed({ teamId, userId, canAct = false, matchesHeader
                 : "Tournaments, leagues and hosted friendlies show up here."}
             />
           )
-        ) : (
+        ) : restTournaments.length === 0 ? null : (
           <div className="space-y-4">
             {showAll && <SectionLabel>Tournaments</SectionLabel>}
-            {visibleTournaments.map((t) => {
-              // One test, both roles. It used to live inside the captain's
-              // button, so a squad player was still offered "Suggest to team"
-              // on an event their own team had already bought into.
-              const entered = Boolean(teamId && t.joinedTeamIds.includes(teamId));
-              const wrong = wrongFor(t.genderCategory);
-              return (
-                <TournamentPostCard key={t.id} t={t} entered={entered}>
-                  {entered
-                    ? <EnteredTournamentActions t={t} />
-                    : wrong
-                    ? (
-                      <div className="space-y-2">
-                        <WrongCategory reason={wrong} />
-                        <ViewScheduleLink id={t.id} />
-                      </div>
-                    )
-                    : canAct
-                      ? (
-                        <EnterTournamentButton
-                          t={t}
-                          teamId={teamId}
-                          teamName={teamName}
-                          onJoined={() => teamId && markJoined(t.id, teamId)}
-                        />
-                      )
-                      : <SuggestButton postId={t.id} kind="tournament" suggested={suggested.has(t.id)} unavailable={unavailable} onSuggest={suggest} />}
-                </TournamentPostCard>
-              );
-            })}
+            {restTournaments.map((t) => renderEvent(t, null))}
           </div>
         )
       )}

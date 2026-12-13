@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import BookPitchPanel from "@/components/BookPitchPanel";
 import { seedAvailabilityFromPoll, squadPlayerIds } from "@/lib/event-availability";
 import { loadLedTeam } from "@/lib/team-leadership";
+import { announceNewGames } from "@/lib/game-feed";
 import { feeOn, UNITER_FEE_ENABLED, UNITER_FEE_LABEL } from "@/lib/uniter-fee";
 import { cardLabel, failed, loadDashboard } from "@/lib/team-finance";
 
@@ -196,6 +197,9 @@ export default function CreateTournamentPage() {
         playerIds: squad,
       });
     }
+
+    // Tell teams whose availability this tournament fits (best-effort).
+    await announceNewGames("event", [om.id as string]);
 
     setSaving(false);
     router.push("/calendar?filter=tournaments");

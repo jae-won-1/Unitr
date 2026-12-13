@@ -8,6 +8,7 @@ import { GenderCategoryPicker } from "@/components/GenderControls";
 import { loadBookingPayments, persistPaidCorrections, type BookingPayment } from "@/lib/venue-payments";
 import { loadVenuePitches, type VenuePitch } from "@/lib/venue-pitches";
 import { findBookingClash } from "@/lib/pitch-day";
+import { announceNewGames } from "@/lib/game-feed";
 
 // One pitch's calendar. Each pitch has its own (the sidebar lists them), so the
 // columns are always days — a week of them, or one in the day view — and never
@@ -467,7 +468,7 @@ function AddBookingModal({ pitches, defaults, onSave, onClose }: {
     if (bookErr) { setSaving(false); setError(`Couldn't reserve the slot: ${bookErr.message}`); return; }
 
     // 2) Create the open match / tournament / league listing
-    const { error: omErr } = await supabase.from("open_matches").insert({
+    const { data: om, error: omErr } = await supabase.from("open_matches").insert({
       pitch_id: form.pitch_id,
       venue_owner_id: user.id,
       pitch_name: pitch?.name ?? "",
@@ -485,7 +486,7 @@ function AddBookingModal({ pitches, defaults, onSave, onClose }: {
       status: "open",
       booking_id: booking.id,
       gender_category: omForm.gender_category,
-    });
+    }).select("id").single();
 
     if (omErr) {
       await supabase.from("pitch_bookings").delete().eq("id", booking.id);
@@ -499,6 +500,9 @@ function AddBookingModal({ pitches, defaults, onSave, onClose }: {
       );
       return;
     }
+
+    // Tell teams whose availability this event fits (best-effort).
+    await announceNewGames("event", [om?.id as string | undefined]);
 
     setSaving(false);
     onSave({ ...(booking as Booking), category: TYPE_CATEGORY[typeMeta.k] });

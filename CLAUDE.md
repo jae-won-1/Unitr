@@ -58,8 +58,9 @@ better matchmaking and player-team matching, and eventually leagues.
 - **Match chats** — the chat between two captains around a fixture. The **team** group chat
   is built (see Messages below); a match chat is not.
 - **Video ingestion** — upload/processing/playback of match footage.
-- **Availability-based matchmaking** — availability is collected and shown, but no algorithm
-  ranks opponents by it. Only a per-post "matches availability" badge exists.
+- **Availability-based matchmaking** — games are now ranked against the team's poll by time
+  and (text) location (see Games that fit the poll, under Availability). Not built: real
+  geographic distance, and ranking by stats.
 - **Mixed social games** — open matches where individuals buy a spot in a one-off game, open
   to men and women. Teams and team games are men's or women's only until then (see Men's and
   women's below).
@@ -701,6 +702,45 @@ tap — and the line is inert until somebody has actually answered.
 
 Settle Payments reads the fixture's own answers first and falls back to the poll only when
 nobody answered the fixture (`SettlePaymentsModal`).
+
+### Games that fit the poll
+
+Before posting a match, a captain should see whether one that suits the squad already exists.
+`lib/availability-match.ts` is the one place a game is scored against a team's live poll —
+pure, shared by the feed, Post a Match, the server and the phone.
+
+- **What counts as availability**: the poll's dates still ahead. Once anyone has answered,
+  only dates at least one player said yes to; before anyone has, every proposed date.
+- **Time decides the tier**: *exact* (kickoff within 1h of a poll slot), *close* (within 3h,
+  or the same day), *near* (within 2 days). Further away is no fit. Times are London wall
+  clock; dates go through `toDateKey`, so legacy display dates work.
+- **Location only ranks, never hides.** Team and poll locations are free text and only
+  pitches have coordinates, so "near" means sharing a postcode district or a place word
+  (score 2) or a postcode area (1) between the slot's location (else the team's) and the
+  game's pitch names, addresses, `team_location` or an event's `venue_address`. "London"
+  and other filler words don't count. Real distance needs geocoding — not built.
+- **Order**: tier, then location, then time gap, then how many said yes.
+
+**On Home** (`GameFeed`) a **Fits your availability** section sits above Matches and
+Tournaments, mixing both kinds best-first, each card badged (MATCHES / CLOSE TO / NEAR
+AVAILABILITY) with the poll slot it fits ("Your poll: Sat 19 Dec 18:00 · 6 available ·
+1h later · same area"). Only games the team could take are lifted — right category, not
+entered, not full; they leave their usual section rather than appearing twice. Players see
+it too, with Suggest to team. **On Post a Match** (`ExistingFitsHint`) the exact/close fits
+are listed above the form with a link to Home; nothing renders when there are none.
+
+**The bell** (`lib/availability-alerts-server.ts`, type `availability_match`): when a
+match post or event is created, the captain and co-captains of every team whose live poll
+it fits at *exact* or *close* (`NOTIFY_TIERS`) are told — same category only, never the
+poster/organiser or a team already entered, never a closed team. Once per leader per game
+(the link names the game: `/?game=<postId>` or `/play/tournament/<id>`). The server
+routes that write posts (`/api/book/pitch` autoPost, `/api/book/post`) call it directly;
+the pages that insert from the browser — Post a Match, Create Tournament, `/admin/create`,
+the venue calendar — call `announceNewGames` (`lib/game-feed.ts`) →
+`/api/availability/alerts`, which only announces games the caller created. **A new place
+that creates a post or event must do the same**, or its games never ring the bell. It is
+best-effort: a failed alert never fails the post. A poll created *after* a game was posted
+raises no alert — the feed section covers that case.
 
 ### Voting available is gated; voting unavailable never is
 

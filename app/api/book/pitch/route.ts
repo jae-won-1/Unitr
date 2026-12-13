@@ -9,6 +9,7 @@ import { feeOn } from "@/lib/uniter-fee";
 import { isKickoffPast } from "@/lib/match-dates";
 import { pitchFormatFor } from "@/lib/formations";
 import { dayNameOf, loadPitchDay } from "@/lib/pitch-day";
+import { notifyAvailabilityMatches } from "@/lib/availability-alerts-server";
 
 // Book a pitch outright — one hour, no opponent. Book a Pitch on the web
 // (BookPitchPanel) and on the phone both come here.
@@ -382,6 +383,10 @@ export async function POST(req: NextRequest) {
       if (post) {
         await adminSupabase.from("pitch_bookings").update({ post_id: post.id }).eq("id", booking.id);
         posted = true;
+        // Tell teams whose availability this fits. Best-effort: the booking
+        // and the post stand whatever happens here.
+        await notifyAvailabilityMatches("post", [post.id as string])
+          .catch((e) => console.error("book/pitch: availability alerts failed:", e));
       }
     }
 
