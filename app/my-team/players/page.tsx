@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { loadLedTeam } from "@/lib/team-leadership";
 import { withOptionalColumn } from "@/lib/optional-column";
 import { playsPosition, positionLabel } from "@/lib/profile-options";
+import { backLinkClick } from "@/lib/back-navigation";
 
 type Player = {
   id: string;
@@ -161,7 +162,7 @@ export default function PlayersPage() {
   return (
     <div className="flex flex-col min-h-screen px-4 pt-16 pb-8">
       <div className="flex items-center gap-3 mb-6">
-        <a href="/my-team">
+        <a onClick={backLinkClick} href="/my-team?tab=members">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
         </a>
         <div>

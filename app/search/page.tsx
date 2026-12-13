@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { withOptionalColumn } from "@/lib/optional-column";
 import { positionLabel } from "@/lib/profile-options";
 import { teamFormatLabel } from "@/lib/team-options";
+import { writeUrlParam } from "@/lib/url-tab";
 
 type Player = {
   id: string;
@@ -67,6 +68,13 @@ function SearchContent() {
   const [loading, setLoading] = useState(false);
   const [followedPlayers, setFollowedPlayers] = useState<Set<string>>(new Set());
   const [followedTeams, setFollowedTeams] = useState<Set<string>>(new Set());
+
+  // Keep the search and tab in the URL, so Back from a profile or team page
+  // returns to these results rather than an empty search (lib/url-tab.ts).
+  useEffect(() => {
+    writeUrlParam("q", query.trim() ? query : null);
+    writeUrlParam("tab", tab === "all" ? null : tab);
+  }, [query, tab]);
 
   useEffect(() => {
     if (!query.trim()) {

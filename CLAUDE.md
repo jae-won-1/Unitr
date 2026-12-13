@@ -1171,6 +1171,19 @@ Core chain: `match_posts → challenges → matches → match_confirmations`.
   `<body>` at `z-[70]` (above sheets), not as a dropdown under the field; the dial closes with
   Done or a tap outside. **Done confirms the time the dial is showing** — an empty field opens
   on 9 AM, and Done picks it; a tap outside picks nothing.
+- **Back goes back.** A screen's back arrow returns to the screen the user was actually on:
+  `<a href={fallback} onClick={backLinkClick}>` for a link, `goBack(router, fallback)` for a
+  button (`lib/back-navigation.ts`). Never a bare `href="/my-team"` (it reopened My Team on
+  Manage Match whatever tab you'd left) and never a bare `router.back()` (opened from a
+  notification it leaves the app). `BackNavigationTracker`, mounted in `app/layout.tsx`,
+  keeps a per-tab stack of visited paths in sessionStorage; with no screen of ours behind,
+  the fallback is used. "Back to …" links on error and finished states stay fixed.
+- **Tabs live in the URL**, so Back lands on the tab you left: `useUrlTab` / `writeUrlParam`
+  (`lib/url-tab.ts`, replaceState with `history.state` kept — Next stores its router state
+  there). My Team `?tab=`, Members `?sub=`, Stats `?stat=`, Manage Match and tournament
+  fixture `?tab=`, Transfer Market `?tab=`, Team finance `?tab=`, Home's game type
+  `?games=`, Calendar `?filter=`/`?date=`, Search `?q=`/`?tab=`. A new tabbed screen
+  that links away should do the same.
 - **z-index floor.** TopBar and BottomNav are `z-40` chrome; every sheet/modal is `z-[60]`,
   above them. At equal z the nav silently paints over the bottom of a sheet.
 - **Money is pence, integers, everywhere.** Never floats, never pounds in the DB.

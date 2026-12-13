@@ -8,6 +8,7 @@ import { TEAM_FORMATS, TEAM_LEVELS } from "@/lib/team-options";
 import { categoryForGender, type GenderCategory } from "@/lib/gender";
 import { GenderCategoryPicker } from "@/components/GenderControls";
 import { LINKED_FINANCE } from "@/lib/finance-mode";
+import { backLinkClick } from "@/lib/back-navigation";
 
 // Shared with Team Settings (lib/team-options.ts), which edits these same
 // answers afterwards — a team that later plays 5s as well as 11s says so
@@ -94,7 +95,7 @@ export default function CreateTeamPage() {
   return (
     <div className="flex flex-col min-h-screen px-4 pt-16 pb-8">
       <header className="flex items-center gap-3 mb-8">
-        <a href="/my-team" className="w-9 h-9 rounded-full bg-surface-2 border border-border flex items-center justify-center">
+        <a onClick={backLinkClick} href="/my-team" className="w-9 h-9 rounded-full bg-surface-2 border border-border flex items-center justify-center">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M19 12H5M12 5l-7 7 7 7" />
           </svg>

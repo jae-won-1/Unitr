@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/lib/supabase";
+import { goBack } from "@/lib/back-navigation";
 
 type PitchOption = {
   id: string;
@@ -91,7 +92,7 @@ export default function EditMatchPostPage({ params }: { params: { postId: string
   return (
     <div className="flex flex-col min-h-screen px-4 pt-16 pb-8">
       <div className="flex items-center gap-3 mb-5">
-        <button onClick={() => router.back()}>
+        <button onClick={() => goBack(router, "/calendar")}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M19 12H5M12 5l-7 7 7 7" />
           </svg>
@@ -154,7 +155,7 @@ export default function EditMatchPostPage({ params }: { params: { postId: string
         </section>
 
         <div className="flex gap-3 pt-2">
-          <button onClick={() => router.back()}
+          <button onClick={() => goBack(router, "/calendar")}
             className="flex-1 py-3 rounded-xl border border-border text-sm font-semibold text-text-secondary">
             Cancel
           </button>

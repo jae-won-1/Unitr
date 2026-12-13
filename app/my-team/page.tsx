@@ -30,6 +30,7 @@ import MembersTab from "@/components/my-team/MembersTab";
 import LeaveTeamPanel from "@/components/my-team/LeaveTeamPanel";
 import CaptainActionMenu from "@/components/my-team/CaptainActionMenu";
 import { loadJoinRequests, type JoinRequest } from "@/lib/join-requests";
+import { useUrlTab } from "@/lib/url-tab";
 
 // Highlights "@Full Name" mentions in announcement text for display.
 // Validity (matching a real squad member) is enforced at creation time via
@@ -199,7 +200,8 @@ function NewUserMyTeam() {
 // ── Team-scoped tab surface ───────────────────────────────────
 function TeamTabs({ userId, isCaptain, isCoCaptain }: { userId: string; isCaptain: boolean; isCoCaptain: boolean }) {
   const [team, setTeam] = useState<Team | null | undefined>(undefined);
-  const [tab, setTab] = useState<TeamTab>("match");
+  // ?tab= — kept in the URL so Back from any sub-page lands on this tab (lib/url-tab.ts).
+  const [tab, selectTab] = useUrlTab<TeamTab>("tab", TEAM_TABS, "match");
   // Join requests live in Members → Requests. The list is held here so the
   // Members icon can carry the count: a request is someone waiting on an
   // answer, and behind an unmarked tab is how they wait a fortnight.
@@ -212,13 +214,6 @@ function TeamTabs({ userId, isCaptain, isCoCaptain }: { userId: string; isCaptai
     return () => { cancelled = true; };
   }, [teamId, isCaptain]);
 
-  // Read ?tab= after mount rather than during render. useSearchParams would
-  // force a Suspense boundary around the whole page, and reading
-  // window.location in a state initialiser would mismatch on hydration.
-  useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get("tab");
-    if (t && (TEAM_TABS as readonly string[]).includes(t)) setTab(t as TeamTab);
-  }, []);
 
   useEffect(() => {
     async function load() {
@@ -236,14 +231,6 @@ function TeamTabs({ userId, isCaptain, isCoCaptain }: { userId: string; isCaptai
     load();
   }, [userId, isCaptain]);
 
-  function selectTab(next: TeamTab) {
-    setTab(next);
-    // Keep the URL honest so a refresh or a back button lands on the same tab,
-    // without a navigation that would remount and refetch everything.
-    const url = new URL(window.location.href);
-    url.searchParams.set("tab", next);
-    window.history.replaceState(null, "", url.toString());
-  }
 
   if (team === undefined) {
     return <div className="py-12 flex justify-center"><div className="w-6 h-6 rounded-full border-2 border-accent border-t-transparent animate-spin" /></div>;

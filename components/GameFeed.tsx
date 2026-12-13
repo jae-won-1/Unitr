@@ -26,6 +26,7 @@ import { matchesGenderFilter, wrongCategoryReason, type GenderCategory, type Gen
 import { defaultGenderFilter, useViewerGender } from "@/lib/viewer-gender";
 import { GenderBadge, GenderFilterChips } from "@/components/GenderControls";
 import { bestFit, compareFits, fitBadge, fitDetail, type AvailabilityFit } from "@/lib/availability-match";
+import { useUrlTab } from "@/lib/url-tab";
 
 export type { MatchPost, PitchOption, Tournament };
 
@@ -452,7 +453,8 @@ export default function GameFeed({ teamId, userId, canAct = false, matchesHeader
   // Status pinned above the Matches list — the captain's own live post.
   matchesHeader?: React.ReactNode;
 }) {
-  const [tab, setTab] = useState<Tab>("all");
+  // ?games= — so Back from an event page returns to the type you were browsing.
+  const [tab, setTab] = useUrlTab<Tab>("games", GAME_TYPES.map((t) => t.key), "all");
   // Shared across every category so narrowing the type keeps the day you're
   // looking at. Fill In's dates come from a separate query inside RingerFeed,
   // which reports them up here so one dial can count all three.

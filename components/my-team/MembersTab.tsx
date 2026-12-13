@@ -17,6 +17,7 @@ import { supabase } from "@/lib/supabase";
 import { sendOffer } from "@/lib/transfer-market";
 import { loadSquadStats, emptyPlayerStats, type PlayerStats } from "@/lib/stats";
 import { answerJoinRequest, type JoinRequest } from "@/lib/join-requests";
+import { useUrlTab } from "@/lib/url-tab";
 
 const SUB_TABS = ["squad", "requests", "scout", "watchlist"] as const;
 type SubTab = (typeof SUB_TABS)[number];
@@ -324,15 +325,11 @@ export default function MembersTab({
   joinRequests: JoinRequest[];
   onJoinRequestsChange: (next: JoinRequest[]) => void;
 }) {
-  const [sub, setSub] = useState<SubTab>("squad");
+  // ?sub= — e.g. /my-team?tab=members&sub=requests; kept so Back returns here.
+  const [sub, setSub] = useUrlTab<SubTab>("sub", SUB_TABS, "squad");
   // Bumped when a request is approved, so the squad list is read again.
   const [squadVersion, setSquadVersion] = useState(0);
 
-  // ?sub=requests — read after mount, like ?tab= on the page itself.
-  useEffect(() => {
-    const s = new URLSearchParams(window.location.search).get("sub");
-    if (s && (SUB_TABS as readonly string[]).includes(s)) setSub(s as SubTab);
-  }, []);
 
   return (
     <div className="space-y-4">

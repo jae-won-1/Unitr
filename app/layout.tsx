@@ -4,6 +4,7 @@ import "./globals.css";
 import BottomNav from "@/components/BottomNav";
 import TopBar from "@/components/TopBar";
 import ResumePaymentBanner from "@/components/ResumePaymentBanner";
+import BackNavigationTracker from "@/components/BackNavigationTracker";
 import PreviewBanner from "@/components/PreviewBanner";
 import ProfileGate from "@/components/ProfileGate";
 import GenderPrompt from "@/components/GenderPrompt";
@@ -68,6 +69,7 @@ export default function RootLayout({
             {/* Finishes a 3D Secure payment the payer walked away from — see
                 lib/pending-payment.ts. Renders nothing when there isn't one. */}
             <ResumePaymentBanner />
+            <BackNavigationTracker />
             <BottomNav />
             {/* Asks a player with no gender on file, once — see
                 components/GenderPrompt. Renders nothing otherwise. */}

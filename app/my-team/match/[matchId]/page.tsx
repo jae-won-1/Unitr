@@ -10,6 +10,8 @@ import {
 import { loadTeamTactics, type TeamTactic } from "@/components/my-team/TacticsTab";
 import AvailabilityButtons from "@/components/AvailabilityButtons";
 import { loadLeadership } from "@/lib/team-leadership";
+import { backLinkClick } from "@/lib/back-navigation";
+import { useUrlTab } from "@/lib/url-tab";
 
 // `format` rides along on the pitch option the opponent picked ("7-a-side"),
 // so a confirmed friendly knows how many a side it is without needing a column
@@ -471,7 +473,7 @@ export default function ManageMatchPage({ params }: { params: { matchId: string 
   const [match, setMatch] = useState<Match | null | undefined>(undefined);
   const [myTeamId, setMyTeamId] = useState<string | null>(null);
   const [confirmations, setConfirmations] = useState<Confirmation[]>([]);
-  const [tab, setTab] = useState<Tab>("info");
+  const [tab, setTab] = useUrlTab<Tab>("tab", TABS.map((t) => t.key), "info");
   const [originalPost, setOriginalPost] = useState<OriginalPost | null | undefined>(undefined);
   const [formation, setFormation] = useState(DEFAULT_FORMATION);
   const [style, setStyle] = useState<string | null>(null);
@@ -734,7 +736,7 @@ export default function ManageMatchPage({ params }: { params: { matchId: string 
     <div className="flex flex-col min-h-screen px-4 pt-16 pb-8">
       {/* Header */}
       <div className="flex items-center gap-3 mb-5">
-        <a href="/my-team">
+        <a onClick={backLinkClick} href="/my-team">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
         </a>
         <div className="flex-1">

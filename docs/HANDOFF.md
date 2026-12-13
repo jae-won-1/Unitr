@@ -29,9 +29,28 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   receive the alerts once the web is deployed — including for venue/team events the v1
   phone can't enter (decide whether to filter those).
 
-## Latest — 2026-12-12, Claude Code: games that fit the availability poll
+## Latest — 2026-12-13, Claude Code: back arrows return to the previous screen
 
-**Not committed, not pushed, nothing deployed.** On `main` in `unitr-main`.
+**Committed, not pushed** (`main`). Phone port in progress on `mobile`.
+
+- Bug: Transfer Market's back arrow went to `/my-team` (opens on Manage Match). Same
+  pattern on ~20 screens; `router.back()` screens left the app when opened fresh.
+  Fixed with `lib/back-navigation.ts` + `components/BackNavigationTracker.tsx` (rule in
+  CLAUDE.md → Conventions → Back goes back). Fallbacks kept as each arrow's href; Transfer
+  Market and Squad now fall back to `/my-team?tab=members`.
+- Tabs moved into the URL with `lib/url-tab.ts` (list in CLAUDE.md), so going back lands on
+  the tab you left. My Team's own replaceState passed `null` as history state; it (and
+  Team finance's) now keeps Next's state.
+- Not changed: auth pages' forgot/reset links, venue portal tabs (nothing navigates away
+  from them), the pitches map/list toggle, "Back to …" links on error states.
+- Checked: `tsc`, lint (no new warnings), `npm run build`, and the back-stack logic run
+  against simulated journeys (fresh tab from a notification, Home → My Team → Transfer →
+  back → back, refresh). **Not clicked through in a browser** (needs a signed-in session).
+- Phone: not affected — expo-router has its own stack. Nothing to port.
+
+## Earlier — 2026-12-12, Claude Code: games that fit the availability poll
+
+**Committed (8e64efb), not pushed, nothing deployed.**
 
 - Ranks open match posts and events against the team's live availability poll by time
   (exact / close / near) and text location; a "Fits your availability" section tops Home's

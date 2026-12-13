@@ -14,6 +14,8 @@ import { teamFormatLabel } from "@/lib/team-options";
 import { genderCategoryLabel, rowCategory, type GenderFilter } from "@/lib/gender";
 import { defaultGenderFilter, useViewerGender } from "@/lib/viewer-gender";
 import { GenderFilterChips } from "@/components/GenderControls";
+import { backLinkClick } from "@/lib/back-navigation";
+import { useUrlTab } from "@/lib/url-tab";
 
 // Two-sided discovery. Players browse teams to find somewhere to play; captains
 // browse players to fill gaps in the squad. Same page, same search, one toggle —
@@ -311,7 +313,7 @@ export default function TransferMarketPage() {
   const { user } = useAuth();
   const router = useRouter();
   const goToRegister = useCallback(() => router.push("/register"), [router]);
-  const [tab, setTab] = useState<"players" | "teams">("players");
+  const [tab, setTab] = useUrlTab<"players" | "teams">("tab", ["players", "teams"], "players");
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [posFilter, setPosFilter] = useState("All");
@@ -377,7 +379,7 @@ export default function TransferMarketPage() {
   return (
     <div className="flex flex-col min-h-screen px-4 pt-16 pb-8">
       <div className="flex items-center gap-3 mb-5">
-        <a href="/my-team">
+        <a onClick={backLinkClick} href="/my-team?tab=members">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5A6478" strokeWidth="2" strokeLinecap="round"><path d="M19 12H5M12 5l-7 7 7 7"/></svg>
         </a>
         <div className="flex-1">
