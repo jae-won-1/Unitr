@@ -29,6 +29,7 @@ import { DatePicker, TimePicker } from '~/components/date-time-pickers';
 import { BookPitchSheet, type BookingTeam } from '~/components/book-pitch-sheet';
 import { SwitchedOff } from '~/components/switched-off';
 import { isOn } from '@/lib/launch-scope';
+import { goBack } from '~/go-back';
 
 type Pitch = {
   id: string;
@@ -138,7 +139,7 @@ function BookPitch() {
   return (
     <View style={{ flex: 1 }}>
       <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Pressable onPress={() => router.back()} style={styles.back} hitSlop={10}>
+        <Pressable onPress={() => goBack()} style={styles.back} hitSlop={10}>
           <Ionicons name="chevron-back" size={22} color={theme.textPrimary} />
           <Text style={styles.backText}>Back</Text>
         </Pressable>

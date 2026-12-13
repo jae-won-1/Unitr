@@ -47,6 +47,7 @@ import { MatchTasks } from '~/components/match-tasks';
 import { RingerRequestPanel } from '~/components/ringer-request-panel';
 import { isOn } from '@/lib/launch-scope';
 import { initialsOf } from '~/components/chat';
+import { goBack } from '~/go-back';
 
 type PitchInfo = { id?: string; name: string; address?: string; price: number; format?: string };
 type Match = {
@@ -305,7 +306,7 @@ export default function ManageMatch() {
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Pressable onPress={() => router.back()} style={styles.back} hitSlop={10}>
+      <Pressable onPress={() => goBack()} style={styles.back} hitSlop={10}>
         <Ionicons name="chevron-back" size={22} color={theme.textPrimary} />
         <Text style={styles.backText}>Back</Text>
       </Pressable>

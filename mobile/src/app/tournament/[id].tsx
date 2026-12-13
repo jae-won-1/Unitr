@@ -30,6 +30,7 @@ import { genderCategoryLabel, rowCategory, wrongCategoryReason, type GenderCateg
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { EnterTournamentSheet } from '~/components/enter-tournament-sheet';
+import { goBack } from '~/go-back';
 
 type Event = {
   id: string;
@@ -203,6 +204,8 @@ export default function TournamentPage() {
     title: event.title,
     matchType: event.match_type,
     pitchName: event.pitch_name,
+    // Only the feed reads it, for availability matching; the enter sheet does not.
+    pitchAddress: null,
     matchDate: event.match_date,
     startTime: event.start_time,
     format: event.format,
@@ -232,7 +235,7 @@ export default function TournamentPage() {
           tintColor={theme.textSecondary}
         />
       }>
-      <Pressable onPress={() => router.back()} style={styles.back} hitSlop={10}>
+      <Pressable onPress={() => goBack()} style={styles.back} hitSlop={10}>
         <Ionicons name="chevron-back" size={22} color={theme.textPrimary} />
         <Text style={styles.backText}>Back</Text>
       </Pressable>

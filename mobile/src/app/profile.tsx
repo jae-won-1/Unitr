@@ -56,6 +56,7 @@ import { PreviewModeSwitch } from '~/components/preview-mode';
 import { BuildInfo } from '~/components/build-info';
 import { LegalFooterLinks } from '~/components/legal-links';
 import { SignInMethods } from '~/components/sign-in-methods';
+import { goBack } from '~/go-back';
 
 type Friend = { id: string; name: string; position: string | null };
 
@@ -186,7 +187,7 @@ export default function ProfileScreen() {
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
-      <Pressable onPress={() => router.back()} style={styles.back} hitSlop={10}>
+      <Pressable onPress={() => goBack()} style={styles.back} hitSlop={10}>
         <Ionicons name="chevron-back" size={22} color={theme.textPrimary} />
         <Text style={styles.backText}>Back</Text>
       </Pressable>

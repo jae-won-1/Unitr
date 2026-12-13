@@ -29,6 +29,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { fonts, radius } from '~/theme';
 import { useTheme } from '~/use-theme';
+import { goBack } from '~/go-back';
 
 export type Bubble = {
   id: string;
@@ -128,7 +129,7 @@ export function ChatScreen({
       behavior="padding"
       keyboardVerticalOffset={0}>
       <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Back">
+        <Pressable onPress={() => goBack()} hitSlop={10} accessibilityLabel="Back">
           <Ionicons name="chevron-back" size={24} color={theme.textPrimary} />
         </Pressable>
         <View style={{ flex: 1, minWidth: 0 }}>

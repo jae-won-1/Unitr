@@ -35,6 +35,7 @@ import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { PollComposer } from '~/components/poll-composer';
 import { initialsOf } from '~/components/chat';
+import { goBack } from '~/go-back';
 
 type Poll = { id: string; date_options: DateOption[] };
 type Response = { player_id: string; available_date_ids: string[]; profiles: { full_name: string } | null };
@@ -131,7 +132,7 @@ export default function CaptainPoll() {
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Pressable onPress={() => router.back()} style={styles.back} hitSlop={10}>
+      <Pressable onPress={() => goBack()} style={styles.back} hitSlop={10}>
         <Ionicons name="chevron-back" size={22} color={theme.textPrimary} />
         <Text style={styles.backText}>Back</Text>
       </Pressable>

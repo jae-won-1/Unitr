@@ -39,9 +39,13 @@ import {
   useOpenMatchPosts,
   useOpenTournaments,
   useSuggestions,
+  useTeamAvailability,
+  postWhenWhere,
+  eventWhenWhere,
   type MatchPost,
   type Tournament,
 } from '@/lib/game-feed';
+import { bestFit, compareFits, fitBadge, fitDetail, type AvailabilityFit } from '@/lib/availability-match';
 import { useRingerPosts, fmtRingerDate, type RingerPost } from '@/lib/ringer-feed';
 import { authedPost } from '@/lib/authed-fetch';
 import { fmtKickoff, toDateKey } from '@/lib/match-dates';
@@ -121,6 +125,9 @@ export function GameFeed({
       .then(({ data }) => setTeamName((data as { name?: string } | null)?.name ?? null));
   }, [canAct, teamId]);
   const { suggested, unavailable, suggest } = useSuggestions(teamId, userId);
+  // The team's live availability poll — games near its dates are lifted into
+  // their own block at the top, as on the web (lib/availability-match.ts).
+  const { availability } = useTeamAvailability(teamId);
   const {
     posts: allRingers,
     loading: ringerLoading,
@@ -225,6 +232,64 @@ export function GameFeed({
   const visibleTournaments = onDay(tournaments, (t) => t.matchDate);
   const visibleRingers = onDay(ringers, (r) => r.date);
 
+  // ── Fits your availability ── (mirrors components/GameFeed.tsx)
+  // Only games the team could take — right category, not entered, not full.
+  // They leave their usual place in the list rather than showing twice.
+  type FitItem = { kind: 'post'; post: MatchPost; fit: AvailabilityFit } | { kind: 'event'; t: Tournament; fit: AvailabilityFit };
+  const fits: FitItem[] = [];
+  if (showMatches) {
+    for (const post of visiblePosts) {
+      if (teamBlocked(post.genderCategory)) continue;
+      const fit = bestFit(availability, postWhenWhere(post));
+      if (fit) fits.push({ kind: 'post', post, fit });
+    }
+  }
+  if (showTournaments) {
+    for (const t of visibleTournaments) {
+      const entered = !!teamId && t.joinedTeamIds.includes(teamId);
+      if (entered || teamBlocked(t.genderCategory) || t.joinedCount >= t.maxTeams) continue;
+      const fit = bestFit(availability, eventWhenWhere(t));
+      if (fit) fits.push({ kind: 'event', t, fit });
+    }
+  }
+  fits.sort((a, b) => compareFits(a.fit, b.fit));
+  const fitIds = new Set(fits.map((f) => (f.kind === 'post' ? f.post.id : f.t.id)));
+  const restPosts = visiblePosts.filter((p) => !fitIds.has(p.id));
+  const restTournaments = visibleTournaments.filter((t) => !fitIds.has(t.id));
+
+  const renderPost = (p: MatchPost, fit: AvailabilityFit | null) => (
+    <MatchCard
+      key={p.id}
+      post={p}
+      fit={fit}
+      theme={theme}
+      styles={styles}
+      teamId={teamId}
+      canAct={canAct}
+      suggested={suggested.has(p.id)}
+      suggestUnavailable={unavailable}
+      onSuggest={() => suggest(p.id, 'match')}
+      onChallenge={() => setChallenging(p)}
+      blockedReason={teamBlocked(p.genderCategory)}
+    />
+  );
+  const renderEvent = (t: Tournament, fit: AvailabilityFit | null) => (
+    <TournamentCard
+      key={t.id}
+      t={t}
+      fit={fit}
+      theme={theme}
+      styles={styles}
+      teamId={teamId}
+      canAct={canAct}
+      suggested={suggested.has(t.id)}
+      suggestUnavailable={unavailable}
+      onSuggest={() => suggest(t.id, 'tournament')}
+      onEnter={() => setEntering(t)}
+      blockedReason={teamBlocked(t.genderCategory)}
+    />
+  );
+
   // One dial for the whole feed. In All it counts every source; narrowed, it
   // counts only what's on screen, so a day never shows a dot for hidden games.
   const dialCounts = useMemo(() => {
@@ -309,22 +374,21 @@ export function GameFeed({
         </View>
       )}
 
-      {showMatches &&
-        visiblePosts.map((p) => (
-          <MatchCard
-            key={p.id}
-            post={p}
-            theme={theme}
-            styles={styles}
-            teamId={teamId}
-            canAct={canAct}
-            suggested={suggested.has(p.id)}
-            suggestUnavailable={unavailable}
-            onSuggest={() => suggest(p.id, 'match')}
-            onChallenge={() => setChallenging(p)}
-            blockedReason={teamBlocked(p.genderCategory)}
-          />
-        ))}
+      {/* Games near the squad's poll dates, best first and of any type —
+          "does a game that suits us already exist?" before posting one. */}
+      {!loading && fits.length > 0 && (
+        <View>
+          <Text style={styles.sectionLabel}>FITS YOUR AVAILABILITY</Text>
+          <Text style={styles.sectionHint}>
+            {canAct
+              ? 'Close to the dates your squad can play. Join one instead of posting your own.'
+              : 'Close to the dates your squad can play. Suggest one to your captain.'}
+          </Text>
+        </View>
+      )}
+      {!loading && fits.map((f) => (f.kind === 'post' ? renderPost(f.post, f.fit) : renderEvent(f.t, f.fit)))}
+
+      {showMatches && restPosts.map((p) => renderPost(p, null))}
 
       {challenging && teamId && (
         <ChallengeSheet
@@ -336,22 +400,7 @@ export function GameFeed({
         />
       )}
 
-      {showTournaments &&
-        visibleTournaments.map((t) => (
-          <TournamentCard
-            key={t.id}
-            t={t}
-            theme={theme}
-            styles={styles}
-            teamId={teamId}
-            canAct={canAct}
-            suggested={suggested.has(t.id)}
-            suggestUnavailable={unavailable}
-            onSuggest={() => suggest(t.id, 'tournament')}
-            onEnter={() => setEntering(t)}
-            blockedReason={teamBlocked(t.genderCategory)}
-          />
-        ))}
+      {showTournaments && restTournaments.map((t) => renderEvent(t, null))}
 
       {entering && teamId && (
         <EnterTournamentSheet
@@ -468,8 +517,27 @@ function Actions({
   );
 }
 
+// How a game fits the team's poll: the badge, and which slot and how far off.
+function FitLine({ fit, styles }: { fit: AvailabilityFit; styles: ReturnType<typeof makeStyles> }) {
+  return (
+    <Text style={styles.fitDetail} numberOfLines={2}>
+      {fitDetail(fit)}
+    </Text>
+  );
+}
+
+function FitBadge({ fit, styles }: { fit: AvailabilityFit; styles: ReturnType<typeof makeStyles> }) {
+  const near = fit.tier === 'near';
+  return (
+    <View style={[styles.fitBadge, near && styles.fitBadgeNear]}>
+      <Text style={[styles.fitBadgeText, near && styles.fitBadgeNearText]}>{fitBadge(fit)}</Text>
+    </View>
+  );
+}
+
 function MatchCard({
   post,
+  fit,
   theme,
   styles,
   teamId,
@@ -481,6 +549,7 @@ function MatchCard({
   blockedReason,
 }: {
   post: MatchPost;
+  fit: AvailabilityFit | null;
   theme: ReturnType<typeof useTheme>;
   styles: ReturnType<typeof makeStyles>;
   teamId: string | null;
@@ -512,8 +581,10 @@ function MatchCard({
         )}
       </View>
 
+      {fit && <FitBadge fit={fit} styles={styles} />}
       <Text style={styles.cardTitle}>{post.team}</Text>
       {!!post.location && <Text style={styles.cardSub}>{post.location}</Text>}
+      {fit && <FitLine fit={fit} styles={styles} />}
 
       <View style={styles.metaRow}>
         <Ionicons name="time-outline" size={14} color={theme.textSecondary} />
@@ -556,6 +627,7 @@ function MatchCard({
 
 function TournamentCard({
   t,
+  fit,
   theme,
   styles,
   teamId,
@@ -567,6 +639,7 @@ function TournamentCard({
   blockedReason,
 }: {
   t: Tournament;
+  fit: AvailabilityFit | null;
   theme: ReturnType<typeof useTheme>;
   styles: ReturnType<typeof makeStyles>;
   teamId: string | null;
@@ -599,6 +672,7 @@ function TournamentCard({
         )}
       </View>
 
+      {fit && <FitBadge fit={fit} styles={styles} />}
       <Pressable onPress={() => router.push({ pathname: '/tournament/[id]', params: { id: t.id } })} hitSlop={6}>
         <Text style={styles.cardTitle}>{t.title}</Text>
         <Text style={styles.cardSub}>
@@ -607,6 +681,7 @@ function TournamentCard({
         </Text>
       </Pressable>
 
+      {fit && <FitLine fit={fit} styles={styles} />}
       <View style={styles.metaRow}>
         <Ionicons name="time-outline" size={14} color={theme.textSecondary} />
         <Text style={styles.metaText}>{fmtKickoff(t.matchDate, t.startTime)}</Text>
@@ -862,6 +937,20 @@ const makeStyles = (theme: ReturnType<typeof useTheme>) =>
     },
     suggestBtnText: { color: '#fff', fontFamily: fonts.semibold, fontSize: 13 },
     suggestBtnDoneText: { color: theme.accentInk },
+    sectionLabel: { color: theme.textSecondary, fontFamily: fonts.extrabold, fontSize: 11, letterSpacing: 0.9, marginTop: 4 },
+    sectionHint: { color: theme.textSecondary, fontFamily: fonts.regular, fontSize: 12, marginTop: 3 },
+    fitBadge: {
+      alignSelf: 'flex-start',
+      backgroundColor: theme.accent2,
+      borderRadius: radius.pill,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      marginBottom: 6,
+    },
+    fitBadgeNear: { backgroundColor: theme.surface2, borderWidth: 1, borderColor: theme.border },
+    fitBadgeText: { color: '#fff', fontFamily: fonts.extrabold, fontSize: 10 },
+    fitBadgeNearText: { color: theme.accentInk },
+    fitDetail: { color: theme.accentInk, fontFamily: fonts.semibold, fontSize: 12, marginTop: 3 },
     emptyTitle: { color: theme.textPrimary, fontFamily: fonts.semibold, fontSize: 14, marginBottom: 4 },
     muted: { color: theme.textSecondary, fontFamily: fonts.regular, fontSize: 13, lineHeight: 19 },
   });

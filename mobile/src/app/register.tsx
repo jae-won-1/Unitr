@@ -38,6 +38,7 @@ import { AccountTypeCards, PlayerDetailsFields, VenueNextStepsNote } from '~/com
 import { SignUpAgreement } from '~/components/legal-links';
 import { isOn } from '@/lib/launch-scope';
 import { GoogleButton, OrDivider } from '~/components/google-button';
+import { goBack } from '~/go-back';
 
 export default function Register() {
   const theme = useTheme();
@@ -90,7 +91,7 @@ export default function Register() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Pressable onPress={() => router.back()} style={styles.back} hitSlop={10}>
+        <Pressable onPress={() => goBack()} style={styles.back} hitSlop={10}>
           <Ionicons name="chevron-back" size={22} color={theme.textPrimary} />
           <Text style={styles.backText}>Sign in</Text>
         </Pressable>

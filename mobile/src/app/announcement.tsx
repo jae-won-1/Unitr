@@ -28,6 +28,7 @@ import { supabase } from '@/lib/supabase';
 import { loadLedTeam } from '@/lib/team-leadership';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
+import { goBack } from '~/go-back';
 
 type RosterPlayer = { player_id: string; name: string };
 
@@ -125,7 +126,7 @@ export default function PostAnnouncement() {
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Pressable onPress={() => router.back()} style={styles.back} hitSlop={10}>
+      <Pressable onPress={() => goBack()} style={styles.back} hitSlop={10}>
         <Ionicons name="chevron-back" size={22} color={theme.textPrimary} />
         <Text style={styles.backText}>Back</Text>
       </Pressable>

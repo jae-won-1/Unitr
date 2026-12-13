@@ -728,6 +728,7 @@ AVAILABILITY) with the poll slot it fits ("Your poll: Sat 19 Dec 18:00 · 6 avai
 entered, not full; they leave their usual section rather than appearing twice. Players see
 it too, with Suggest to team. **On Post a Match** (`ExistingFitsHint`) the exact/close fits
 are listed above the form with a link to Home; nothing renders when there are none.
+The phone has both: `mobile/src/components/game-feed.tsx` and `existing-fits-hint.tsx`.
 
 **The bell** (`lib/availability-alerts-server.ts`, type `availability_match`): when a
 match post or event is created, the captain and co-captains of every team whose live poll
@@ -1179,7 +1180,9 @@ Core chain: `match_posts → challenges → matches → match_confirmations`.
   Manage Match whatever tab you'd left) and never a bare `router.back()` (opened from a
   notification it leaves the app). `BackNavigationTracker`, mounted in `app/layout.tsx`,
   keeps a per-tab stack of visited paths in sessionStorage; with no screen of ours behind,
-  the fallback is used. "Back to …" links on error and finished states stay fixed.
+  the fallback is used. "Back to …" links on error and finished states stay fixed. The
+  phone's back buttons use `goBack()` (`mobile/src/go-back.ts`): the screen underneath, or
+  Home if there is none. Its tabs need nothing — the screen below stays mounted.
 - **Tabs live in the URL**, so Back lands on the tab you left: `useUrlTab` / `writeUrlParam`
   (`lib/url-tab.ts`, replaceState with `history.state` kept — Next stores its router state
   there). My Team `?tab=`, Members `?sub=`, Stats `?stat=`, Manage Match and tournament

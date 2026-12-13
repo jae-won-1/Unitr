@@ -14,17 +14,25 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   The phone keeps one Members list with join requests on top; Scout and
   Watchlist have no phone screen (the Transfer Market is its own screen).
 
-- **Games that fit the poll (12 Dec)** — CLAUDE.md → Availability → Games that fit the
-  poll. Shared and shape-stable: `lib/availability-match.ts` (new, pure),
-  `lib/game-feed.ts` (adds `useTeamAvailability`, `postWhenWhere`, `eventWhenWhere`,
-  `announceNewGames`; `Tournament` gains `pitchAddress`). To port: the phone feed's
-  "Fits your availability" section and card badges; Post a Match's hint; and **every phone
-  screen that inserts a match post or event must call `announceNewGames`** with the new
-  ids, or phone-created games never notify. The bell is server-side, so phone users already
-  receive the alerts once the web is deployed — including for venue/team events the v1
-  phone can't enter (decide whether to filter those).
+## Latest — 2026-12-13, Claude Code: both ported to the phone (`mobile`)
 
-## Latest — 2026-12-13, Claude Code: back arrows return to the previous screen
+**Committed on `mobile`, not pushed, no OTA.** `main` (8e64efb, a844223) merged in.
+
+- Feed: "Fits your availability" block at the top of `mobile/src/components/game-feed.tsx`,
+  with the web's badges and poll-slot line on match and event cards. Post a Match:
+  `mobile/src/components/existing-fits-hint.tsx`, and new posts call `announceNewGames`
+  (the phone's only browser-side game insert; Book a Pitch goes through
+  `/api/book/pitch`, which notifies itself). Friendlies are still held off on `mobile`,
+  so for now the phone's block shows events only.
+- Back: every phone back button already went to the previous screen and the screen
+  underneath keeps its tab, so the web bug didn't exist here. They now use
+  `mobile/src/go-back.ts`, which falls back to Home when there is no screen behind (the
+  app opened by a link straight onto a screen) instead of doing nothing.
+- Checked: phone `tsc`, `expo lint`, Android `expo export`. **Not run on a device.**
+  Needs an OTA to reach phones; the alerts work only once `main` is deployed (the
+  route is on the web server).
+
+## Earlier — 2026-12-13, Claude Code: back arrows return to the previous screen
 
 **Committed, not pushed** (`main`). Phone port in progress on `mobile`.
 

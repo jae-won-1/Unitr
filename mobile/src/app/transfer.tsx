@@ -47,6 +47,7 @@ import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { initialsOf } from '~/components/chat';
 import { PlayerSheet } from '~/components/player-sheet';
+import { goBack } from '~/go-back';
 
 const POSITIONS = ['All', 'GK', 'CB', 'LB', 'RB', 'CDM', 'CM', 'CAM', 'RW', 'LW', 'ST'];
 const EXPERIENCES = ['All', 'Casual', 'Semi-Pro'];
@@ -129,7 +130,7 @@ export default function TransferMarket() {
     <View style={{ flex: 1, backgroundColor: theme.background }}>
       <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.headRow}>
-          <Pressable onPress={() => router.back()} hitSlop={10}>
+          <Pressable onPress={() => goBack()} hitSlop={10}>
             <Ionicons name="chevron-back" size={24} color={theme.textPrimary} />
           </Pressable>
           <View style={{ flex: 1 }}>

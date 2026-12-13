@@ -41,6 +41,9 @@ import { useTheme } from '~/use-theme';
 import { DatePicker, TimePicker } from '~/components/date-time-pickers';
 import { SwitchedOff } from '~/components/switched-off';
 import { isOn } from '@/lib/launch-scope';
+import { announceNewGames } from '@/lib/game-feed';
+import { ExistingFitsHint } from '~/components/existing-fits-hint';
+import { goBack } from '~/go-back';
 
 type Pitch = { id: string; name: string; address: string | null; price_per_hour: number; formats: string[] };
 
@@ -124,12 +127,15 @@ function PostMatch() {
     setSaving(true);
     setError(null);
     const rows = buildMatchPostRows(team, user.id, dates, options, description);
-    const { error: insertError } = await supabase.from('match_posts').insert(rows);
-    setSaving(false);
+    const { data: created, error: insertError } = await supabase.from('match_posts').insert(rows).select('id');
     if (insertError) {
+      setSaving(false);
       setError(insertError.message);
       return;
     }
+    // Tell teams whose availability these posts fit (best-effort, never throws).
+    await announceNewGames('post', (created ?? []).map((r) => r.id as string));
+    setSaving(false);
     Alert.alert(
       rows.length > 1 ? `${rows.length} matches posted` : 'Match posted',
       'Other teams can see it now. The first to accept takes it, and each team pays its half of the pitch then.',
@@ -166,7 +172,7 @@ function PostMatch() {
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Pressable onPress={() => router.back()} style={styles.back} hitSlop={10}>
+      <Pressable onPress={() => goBack()} style={styles.back} hitSlop={10}>
         <Ionicons name="chevron-back" size={22} color={theme.textPrimary} />
         <Text style={styles.backText}>Back</Text>
       </Pressable>
@@ -186,6 +192,10 @@ function PostMatch() {
           from its account.
         </Text>
       </View>
+
+      {/* Games already open near the squad's poll dates — join one instead
+          of posting. Renders nothing when there are none. */}
+      {!!user && <ExistingFitsHint teamId={team.id} userId={user.id} />}
 
       {/* Lock in a pitch first? — Yes opens Book a Pitch at the first date
           picked; booking there posts the slot as a secured match instead. */}

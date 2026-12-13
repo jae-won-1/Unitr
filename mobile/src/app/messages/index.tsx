@@ -26,6 +26,7 @@ import { loadConversations, type Conversation } from '@/lib/direct-messages';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { initialsOf } from '~/components/chat';
+import { goBack } from '~/go-back';
 
 function timeAgo(iso: string): string {
   const mins = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
@@ -82,7 +83,7 @@ export default function Inbox() {
           tintColor={theme.textSecondary}
         />
       }>
-      <Pressable onPress={() => router.back()} style={styles.back} hitSlop={10}>
+      <Pressable onPress={() => goBack()} style={styles.back} hitSlop={10}>
         <Ionicons name="chevron-back" size={22} color={theme.textPrimary} />
         <Text style={styles.backText}>Back</Text>
       </Pressable>

@@ -56,6 +56,7 @@ import { AvailabilityButtons } from '~/components/availability-buttons';
 import { PitchBoard } from '~/components/pitch-board';
 import { initialsOf } from '~/components/chat';
 import { loadTeamTactics, type TeamTactic } from '@/lib/team-tactics';
+import { goBack } from '~/go-back';
 
 type Tournament = { id: string; title: string; match_date: string; start_time: string; pitch_name: string; format: string | null };
 type SquadMember = { player_id: string; full_name: string; status: string; is_ringer: boolean };
@@ -234,7 +235,7 @@ export default function TournamentFixture() {
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Pressable onPress={() => router.back()} style={styles.back} hitSlop={10}>
+      <Pressable onPress={() => goBack()} style={styles.back} hitSlop={10}>
         <Ionicons name="chevron-back" size={22} color={theme.textPrimary} />
         <Text style={styles.backText}>Back</Text>
       </Pressable>

@@ -46,6 +46,7 @@ import { rowCategory, type GenderCategory } from '@/lib/gender';
 import { GenderCategoryPicker } from '~/components/gender-controls';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
+import { goBack } from '~/go-back';
 
 // The deployed website — where /join/<code> is served. Not the API base URL,
 // which points at a local server while payments are being tested.
@@ -85,7 +86,7 @@ export default function TeamSettings() {
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Pressable onPress={() => router.back()} style={styles.back} hitSlop={10}>
+      <Pressable onPress={() => goBack()} style={styles.back} hitSlop={10}>
         <Ionicons name="chevron-back" size={22} color={theme.textPrimary} />
         <Text style={styles.backText}>Back</Text>
       </Pressable>

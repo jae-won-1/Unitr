@@ -85,6 +85,7 @@ import { TeamCardPanel } from '~/components/team-card-panel';
 import { BankAccountRow } from '~/components/bank-account-row';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
+import { goBack } from '~/go-back';
 
 type Theme = ReturnType<typeof useTheme>;
 
@@ -270,7 +271,7 @@ export default function TeamFinance() {
 
   const header = (
     <View style={styles.headerRow}>
-      <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Back">
+      <Pressable onPress={() => goBack()} hitSlop={10} accessibilityLabel="Back">
         <Ionicons name="chevron-back" size={24} color={theme.textPrimary} />
       </Pressable>
       <View style={{ flex: 1, minWidth: 0 }}>

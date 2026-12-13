@@ -46,6 +46,7 @@ import {
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { PitchBoard } from '~/components/pitch-board';
+import { goBack } from '~/go-back';
 
 export default function Tactics() {
   const theme = useTheme();
@@ -99,7 +100,7 @@ export default function Tactics() {
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content}>
-      <Pressable onPress={() => router.back()} style={styles.back} hitSlop={10}>
+      <Pressable onPress={() => goBack()} style={styles.back} hitSlop={10}>
         <Ionicons name="chevron-back" size={22} color={theme.textPrimary} />
         <Text style={styles.backText}>Back</Text>
       </Pressable>
