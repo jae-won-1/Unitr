@@ -43,8 +43,6 @@ Pushed 14 Dec, in OTA cb85261e. `main` (8e64efb, a844223) merged in.
 
 ## Earlier — 2026-12-13, Claude Code: back arrows return to the previous screen
 
-## Earlier — 2026-12-13, Claude Code: back arrows return to the previous screen
-
 Pushed 14 Dec (see above).
 
 - Bug: Transfer Market's back arrow went to `/my-team` (opens on Manage Match). Same
