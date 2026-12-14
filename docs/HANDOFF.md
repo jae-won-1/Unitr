@@ -19,19 +19,18 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   The phone keeps one Members list with join requests on top; Scout and
   Watchlist have no phone screen (the Transfer Market is its own screen).
 
-- **Games that fit the poll (12 Dec)** — CLAUDE.md → Availability → Games that fit the
-  poll. Shared and shape-stable: `lib/availability-match.ts` (new, pure),
-  `lib/game-feed.ts` (adds `useTeamAvailability`, `postWhenWhere`, `eventWhenWhere`,
-  `announceNewGames`; `Tournament` gains `pitchAddress`). To port: the phone feed's
-  "Fits your availability" section and card badges; Post a Match's hint; and **every phone
-  screen that inserts a match post or event must call `announceNewGames`** with the new
-  ids, or phone-created games never notify. The bell is server-side, so phone users already
-  receive the alerts once the web is deployed — including for venue/team events the v1
-  phone can't enter (decide whether to filter those).
+## Latest — 2026-12-14, Claude Code: pushed, deployed, OTA cb85261e
 
-## Latest — 2026-12-13, Claude Code: back arrows return to the previous screen
+`main` a844223 pushed (live site serves `/api/availability/alerts`, checked: 401 unsigned).
+`mobile` 965d69a pushed — the phone port of both features (feed fit block, Post a Match
+hint + `announceNewGames`, back buttons via `mobile/src/go-back.ts`). Android OTA on
+`production`, runtime 0.2.0, group cb85261e (bundle checked: both API URLs, pk_test +
+pk_live, the new feed text, the alerts route). Not yet tried on a device or with a real
+poll; the first real notifications will come from the next post that fits a live poll.
 
-**Committed, not pushed** (`main`). Phone port in progress on `mobile`.
+## Earlier — 2026-12-13, Claude Code: back arrows return to the previous screen
+
+Pushed 14 Dec (see above).
 
 - Bug: Transfer Market's back arrow went to `/my-team` (opens on Manage Match). Same
   pattern on ~20 screens; `router.back()` screens left the app when opened fresh.
@@ -50,7 +49,7 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
 
 ## Earlier — 2026-12-12, Claude Code: games that fit the availability poll
 
-**Committed (8e64efb), not pushed, nothing deployed.**
+Pushed and deployed 14 Dec (8e64efb).
 
 - Ranks open match posts and events against the team's live availability poll by time
   (exact / close / near) and text location; a "Fits your availability" section tops Home's
