@@ -14,8 +14,9 @@
 //
 // Laid out like the web's My Team: the team's name, then a sideways row of
 // Create (the captain's + menu) · Manage Match · Tactics · Stats · Members ·
-// Settings, then the tab's content. Join requests sit at the top of Members,
-// and the Members icon carries their count (?tab=members opens it — where the
+// Settings, then the tab's content. Members has the web's four sub-tabs —
+// Squad · Requests · Scout · Watchlist — and the Members icon carries the
+// join-request count (?tab=members&sub=requests opens Requests — where the
 // Notifications screen and Home's tile lead). Team Chat lives under the Messages icon in
 // TopActions. Money and the availability poll
 // live on Home, as on the web. Tactics opens its own screen rather than an
@@ -55,6 +56,7 @@ import { PlayerSheet } from '~/components/player-sheet';
 import { FixtureDetailSheet } from '~/components/fixture-detail-sheet';
 import { TeamStatsPanel } from '~/components/team-stats';
 import { CaptainActionMenu } from '~/components/captain-action-menu';
+import { Watchlist } from '~/components/watchlist';
 import { isOn } from '@/lib/launch-scope';
 
 type Team = {
@@ -76,6 +78,16 @@ const TABS: { key: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[] 
   { key: 'members', label: 'Members', icon: 'people-outline' },
 ];
 
+// Members' sub-tabs, as on the web (components/my-team/MembersTab.tsx):
+// in the squad, asking to join, out there somewhere, being thought about.
+type SubTab = 'squad' | 'requests' | 'scout' | 'watchlist';
+const SUB_TABS: { key: SubTab; label: string }[] = [
+  { key: 'squad', label: 'Squad' },
+  { key: 'requests', label: 'Requests' },
+  { key: 'scout', label: 'Scout' },
+  { key: 'watchlist', label: 'Watchlist' },
+];
+
 export default function MyTeam() {
   const theme = useTheme();
   const dark = useIsDark();
@@ -93,11 +105,15 @@ export default function MyTeam() {
   );
 
   const [tab, setTab] = useState<Tab>('match');
-  // ?tab=members — a link from Notifications or Home's join-request tile.
-  const params = useLocalSearchParams<{ tab?: string }>();
+  const [sub, setSub] = useState<SubTab>('squad');
+  // ?tab=members&sub=requests — a link from Notifications or Home's join-request tile.
+  const params = useLocalSearchParams<{ tab?: string; sub?: string }>();
   useEffect(() => {
     if (params.tab === 'members' || params.tab === 'stats' || params.tab === 'match') setTab(params.tab);
-  }, [params.tab]);
+    if (params.sub === 'squad' || params.sub === 'requests' || params.sub === 'scout' || params.sub === 'watchlist') {
+      setSub(params.sub);
+    }
+  }, [params.tab, params.sub]);
   // Join requests waiting — on the Members icon, so they aren't missed from
   // another tab. Counted here because the list itself only mounts in Members.
   const [pending, setPending] = useState(0);
@@ -302,14 +318,67 @@ export default function MyTeam() {
       )}
 
       {tab === 'members' && (
-        <View>
-          {isCaptain && (
-            <View style={{ marginTop: 4 }}>
-              <JoinRequests teamId={teamId} onChanged={load} onCount={setPending} />
-            </View>
-          )}
+        <View style={styles.segment}>
+          {SUB_TABS.map((s) => {
+            const on = sub === s.key;
+            return (
+              <Pressable key={s.key} onPress={() => setSub(s.key)} style={[styles.segmentBtn, on && styles.segmentBtnOn]}>
+                <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{s.label}</Text>
+                {s.key === 'requests' && pending > 0 && (
+                  <View style={styles.segmentBadge}>
+                    <Text style={styles.tabBadgeText}>{pending}</Text>
+                  </View>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
 
-          <Text style={styles.sectionTitle}>
+      {tab === 'members' && sub === 'requests' && (
+        !isCaptain ? (
+          <View style={[styles.card, styles.emptyCard]}>
+            <Text style={styles.emptyTitle}>Captain only</Text>
+            <Text style={styles.emptyBody}>Your captain and co-captains decide who joins the squad.</Text>
+          </View>
+        ) : (
+          <View>
+            <JoinRequests teamId={teamId} onChanged={load} onCount={setPending} />
+            {pending === 0 && (
+              <View style={[styles.card, styles.emptyCard]}>
+                <Text style={styles.emptyTitle}>No join requests</Text>
+                <Text style={styles.emptyBody}>
+                  Players who ask to join show up here. Anyone you send your invite link to joins straight away.
+                </Text>
+              </View>
+            )}
+          </View>
+        )
+      )}
+
+      {tab === 'members' && sub === 'scout' && (
+        // Greyed, not hidden, for players — the house convention.
+        <View style={{ gap: 10 }}>
+          <Pressable
+            onPress={() => router.push('/transfer')}
+            disabled={!isCaptain}
+            style={[styles.card, !isCaptain && { opacity: 0.4 }]}>
+            <Text style={styles.tabTitle}>Transfer Market</Text>
+            <Text style={[styles.tabSub, { marginBottom: 0 }]}>Search free agents and other teams, and send offers.</Text>
+          </Pressable>
+          {!isCaptain && (
+            <Text style={[styles.tabSub, { textAlign: 'center' }]}>Only your captain can recruit for the team.</Text>
+          )}
+        </View>
+      )}
+
+      {tab === 'members' && sub === 'watchlist' && user && (
+        <Watchlist teamId={teamId} userId={user.id} isCaptain={isCaptain} />
+      )}
+
+      {tab === 'members' && sub === 'squad' && (
+        <View>
+          <Text style={[styles.sectionTitle, { marginTop: 0 }]}>
             Squad{squad ? ` · ${squad.length + (team?.captain_id ? 1 : 0)}` : ''}
           </Text>
 
@@ -444,6 +513,37 @@ const makeStyles = (theme: ReturnType<typeof useTheme>) =>
       justifyContent: 'center',
     },
     tabBadgeText: { color: '#fff', fontFamily: fonts.bold, fontSize: 10 },
+    segment: {
+      flexDirection: 'row',
+      backgroundColor: theme.surface,
+      borderColor: theme.border,
+      borderWidth: 1,
+      borderRadius: radius.btn,
+      padding: 3,
+      gap: 3,
+      marginBottom: 14,
+    },
+    segmentBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      paddingVertical: 8,
+      borderRadius: 9,
+    },
+    segmentBtnOn: { backgroundColor: theme.accent },
+    segmentText: { color: theme.textSecondary, fontFamily: fonts.semibold, fontSize: 12 },
+    segmentTextOn: { color: '#fff', fontFamily: fonts.bold },
+    segmentBadge: {
+      minWidth: 16,
+      height: 16,
+      borderRadius: 8,
+      paddingHorizontal: 4,
+      backgroundColor: theme.danger,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     tabs: { paddingHorizontal: 20, gap: 4 },
     tab: { width: 76, alignItems: 'center', gap: 8 },
     tabCircle: {

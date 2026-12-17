@@ -198,6 +198,12 @@ export function StatusStrips({
       ? 'Pay in Team finance to vote available for games'
       : 'Open Team finance to pay';
 
+  // Red badges: what is waiting on the VIEWER. A request they still owe on, and
+  // a question they haven't answered — the live poll plus each game the team
+  // is committed to. Each clears the moment they pay or answer.
+  const financeDue = fin.myOpenRequests;
+  const answersDue = (poll && poll.date_options.length > 0 && pollAnswer === null ? 1 : 0) + unanswered.length;
+
   // The web tile's badge: the captain's own missing vote outranks the squad
   // count, because it's the one number on the tile they can fix right now.
   const unansweredMine = events.filter((e) => e.myStatus === 'pending').length;
@@ -221,6 +227,7 @@ export function StatusStrips({
             <Text style={styles.stripSub}>{owedLine}</Text>
           </View>
           <Text style={styles.stripAction}>Pay</Text>
+          {financeDue > 0 && <RedBadge count={financeDue} styles={styles} />}
         </Pressable>
       )}
 
@@ -246,6 +253,7 @@ export function StatusStrips({
           <Pressable onPress={() => router.push('/finance' as Href)} style={[styles.card, styles.pollTile, { marginTop: 0 }]}>
             <View style={[styles.pollIcon, { backgroundColor: theme.accent }]}>
               <Ionicons name="wallet-outline" size={20} color="#fff" />
+              {financeDue > 0 && <RedBadge count={financeDue} styles={styles} corner />}
             </View>
             <View style={styles.stripBody}>
               <Text style={styles.pollTitle}>Team finance</Text>
@@ -267,6 +275,7 @@ export function StatusStrips({
             style={[styles.card, styles.pollTile]}>
             <View style={styles.pollIcon}>
               <Ionicons name="checkbox-outline" size={20} color="#fff" />
+              {answersDue > 0 && <RedBadge count={answersDue} styles={styles} corner />}
             </View>
             <View style={styles.stripBody}>
               <Text style={styles.pollTitle}>Availability Poll</Text>
@@ -301,7 +310,7 @@ export function StatusStrips({
               theme={theme}
               accent
               // Where they're answered: My Team → Members.
-              onPress={() => router.push({ pathname: '/my-team', params: { tab: 'members' } })}
+              onPress={() => router.push({ pathname: '/my-team', params: { tab: 'members', sub: 'requests' } })}
             />
           )}
           {suggestions > 0 && (
@@ -333,15 +342,19 @@ export function StatusStrips({
                   : `${pollAnswer.length} date${pollAnswer.length === 1 ? '' : 's'} sent · tap to change`}
             </Text>
           </View>
+          {answersDue > 0 && <RedBadge count={answersDue} styles={styles} />}
           <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />
         </Pressable>
       )}
 
       {!isCaptain && unanswered.length > 0 && (
         <View style={styles.card}>
-          <Text style={styles.cardLabel}>
-            {isCaptain ? 'Your squad needs answers' : 'Your captain needs an answer'}
-          </Text>
+          <View style={styles.cardLabelRow}>
+            <Text style={[styles.cardLabel, { marginBottom: 0 }]}>
+              {isCaptain ? 'Your squad needs answers' : 'Your captain needs an answer'}
+            </Text>
+            <RedBadge count={unanswered.length} styles={styles} />
+          </View>
           {unanswered.map((e) => (
             <EventAnswer
               key={`${e.key}:${gateKey}`}
@@ -424,6 +437,15 @@ export function StatusStrips({
           }}
         />
       )}
+    </View>
+  );
+}
+
+// The red count, as on the bell: something new is waiting on you here.
+function RedBadge({ count, styles, corner = false }: { count: number; styles: ReturnType<typeof makeStyles>; corner?: boolean }) {
+  return (
+    <View style={[styles.redBadge, corner && styles.redBadgeCorner]} accessibilityLabel={`${count} new`}>
+      <Text style={styles.redBadgeText}>{count > 9 ? '9+' : count}</Text>
     </View>
   );
 }
@@ -586,6 +608,18 @@ const makeStyles = (theme: ReturnType<typeof useTheme>) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
+    redBadge: {
+      minWidth: 19,
+      height: 19,
+      borderRadius: 10,
+      paddingHorizontal: 5,
+      backgroundColor: theme.danger,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    redBadgeCorner: { position: 'absolute', top: -4, right: -4, borderWidth: 2, borderColor: theme.surface, minWidth: 21, height: 21, borderRadius: 11 },
+    redBadgeText: { color: '#fff', fontFamily: fonts.bold, fontSize: 10 },
+    cardLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
     pollBadge: { borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
     pollBadgeWarn: { backgroundColor: '#FFF7ED', borderColor: '#FED7AA' },
     pollBadgeDone: { backgroundColor: theme.successBg, borderColor: theme.successBorder },

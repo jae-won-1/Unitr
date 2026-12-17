@@ -41,7 +41,8 @@ function mobileRouteFor(link: string | null): Href | null {
   if (link.startsWith('/my-team/settings')) return '/team-settings' as Href;
   if (link.startsWith('/my-team/finance')) return '/finance' as Href;
   const tab = link.match(/^\/my-team\?(?:.*&)?tab=(members|stats|match)/);
-  if (tab) return { pathname: '/my-team', params: { tab: tab[1] } } as Href;
+  const sub = link.match(/[?&]sub=(squad|requests|scout|watchlist)/);
+  if (tab) return { pathname: '/my-team', params: { tab: tab[1], ...(sub ? { sub: sub[1] } : {}) } } as Href;
   if (link.startsWith('/my-team')) return '/my-team' as Href;
   const tournament = link.match(/^\/play\/tournament\/([^/?#]+)/);
   if (tournament) return { pathname: '/tournament/[id]', params: { id: tournament[1] } } as Href;
@@ -141,7 +142,7 @@ export default function Notifications() {
           teamId={teamId}
           reloadKey={focusKey}
           onCount={setPending}
-          onOpenAll={() => router.push({ pathname: '/my-team', params: { tab: 'members' } } as Href)}
+          onOpenAll={() => router.push({ pathname: '/my-team', params: { tab: 'members', sub: 'requests' } } as Href)}
         />
       )}
 

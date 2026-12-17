@@ -397,8 +397,13 @@ export function CreateRequestSheet({
 
   // Switching to the joining fee loads the one the team already has, so
   // "setting" it reads as changing a figure rather than starting again.
-  useEffect(() => {
-    if (mode === 'fee') {
+  // Only a tap on the switch does this — never an effect on `joiningFee`: Team
+  // finance reloads every 15s (and on return from the photo library), each
+  // reload is a new object, and re-running the reset wiped what was typed.
+  const switchMode = (next: Mode) => {
+    if (next === mode) return;
+    setMode(next);
+    if (next === 'fee') {
       setTitle(joiningFee?.title ?? 'Joining fee');
       setDescription(joiningFee?.description ?? '');
       setAmount(joiningFee ? (joiningFee.amountPence / 100).toFixed(2).replace(/\.00$/, '') : '');
@@ -411,7 +416,7 @@ export function CreateRequestSheet({
       setDueDate('');
     }
     setError(null);
-  }, [mode, joiningFee]);
+  };
 
   const amountPence = amount ? Math.round(parseFloat(amount) * 100) : 0;
   const amountOk = Number.isFinite(amountPence) && amountPence >= MIN_REQUEST_PENCE && amountPence <= MAX_REQUEST_PENCE;
@@ -485,7 +490,7 @@ export function CreateRequestSheet({
             ['fee', 'Joining fee'],
           ] as const
         ).map(([id, text]) => (
-          <Pressable key={id} onPress={() => setMode(id)} style={[styles.segmentBtn, mode === id && { backgroundColor: theme.accent }]}>
+          <Pressable key={id} onPress={() => switchMode(id)} style={[styles.segmentBtn, mode === id && { backgroundColor: theme.accent }]}>
             <Text style={[styles.segmentText, mode === id && { color: '#fff', fontFamily: fonts.bold }]}>{text}</Text>
           </Pressable>
         ))}
