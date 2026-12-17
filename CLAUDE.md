@@ -17,10 +17,11 @@ touches money or the store build.
 **Team credit is being replaced** (user, 10 Nov 2026) by linked team accounts,
 a team card and payment requests, so that Uniter holds no money; the store
 release waits for it. `docs/PAYMENT_PIVOT.md` is that plan. Team Finance and
-event entry by card are built on both apps; the web and server keep them
-behind a switch that is off, and the phone runs them only (no credit, 28 Nov —
-see Linked finance below). The payment sections of this file describe the
-server as it runs today, on credit.
+event entry by card are built on both apps. The switch is **on** on the live
+site (checked 17 Dec: `/api/finance/*` answers 401, not 503), and the phone
+runs them only (no credit, 28 Nov — see Linked finance below). The credit
+sections of this file describe code that is still there but no longer what
+the live site shows.
 
 A football platform providing: player-team matching, matchmaking, pitch booking, and a
 stats/video social space.
@@ -900,7 +901,7 @@ Consequences worth knowing:
 - Settle Payments' fixture panel disappears once `fees_settled` is true, exactly as before —
   a settled fixture has nothing left to issue.
 
-## Linked finance (behind a switch, off)
+## Linked finance (behind a switch — on in production)
 
 The replacement for team credit, built complete behind `lib/finance-mode.ts`
 (`NEXT_PUBLIC_FINANCE_MODE=linked`) so the app changes over once instead of
