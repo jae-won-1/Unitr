@@ -364,12 +364,15 @@ export function AdminEventTools({
     const res = await takeDownEvent(event.id, downReason.trim());
     setDownBusy(false);
     if ('error' in res) return setDownError(res.error);
-    const { refundedPence, refundedTeams, warning } = res.result;
+    const { refundedPence, refundedTeams, refundedRingers = 0, refundedRingerPence = 0, warning } = res.result;
+    const ringerNote = refundedRingers > 0
+      ? ` ${fmtPence(refundedRingerPence)} refunded to ${refundedRingers} ringer${refundedRingers === 1 ? '' : 's'}.`
+      : '';
     setDownNote(
       warning ??
         (refundedTeams > 0
-          ? `Taken down. ${fmtPence(refundedPence)} returned to ${refundedTeams} team${refundedTeams === 1 ? '' : 's'}.`
-          : 'Taken down. No buy-ins had been taken, so nothing was refunded.'),
+          ? `Taken down. ${fmtPence(refundedPence)} returned to ${refundedTeams} team${refundedTeams === 1 ? '' : 's'}.${ringerNote}`
+          : `Taken down. No buy-ins had been taken, so nothing was refunded.${ringerNote}`),
     );
     setConfirmingDown(false);
     setDownReason('');
