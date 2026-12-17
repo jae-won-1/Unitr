@@ -24,13 +24,14 @@ import { loadLeadership } from '@/lib/team-leadership';
 import { fmtKickoff, isKickoffPast } from '@/lib/match-dates';
 import { fmtFee } from '@/lib/joining-fee';
 import type { Tournament as FeedTournament } from '@/lib/game-feed';
-import { canEnterEvent, isUniterEvent } from '@/lib/launch-scope';
+import { canEnterEvent, isOn, isUniterEvent } from '@/lib/launch-scope';
 import { genderCategoryLabel, rowCategory, wrongCategoryReason, type GenderCategory } from '@/lib/gender';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { EnterTournamentSheet } from '~/components/enter-tournament-sheet';
 import { goBack } from '~/go-back';
 import { AdminEventTools } from '~/components/admin-event-tools';
+import { EventRingerPanel } from '~/components/event-ringer-panel';
 
 type Event = {
   id: string;
@@ -284,6 +285,10 @@ export default function TournamentPage() {
           <Ionicons name="checkmark-circle" size={16} color={theme.accentInk} />
           <Text style={styles.enteredText}>{myTeamName ?? 'Your team'} is entered</Text>
         </View>
+      )}
+      {/* Short after a drop-out: the captain asks for ringers (lib/ringer-server.ts). */}
+      {entered && canManage && myTeamId && event.status !== 'cancelled' && !started && isOn('eventRingers') && (
+        <EventRingerPanel openMatchId={event.id} teamId={myTeamId} />
       )}
       {canEnter && (
         <Pressable onPress={() => setEntering(true)} style={styles.primary}>

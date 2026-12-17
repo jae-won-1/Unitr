@@ -48,7 +48,8 @@ function mobileRouteFor(link: string | null): Href | null {
   if (tournament) return { pathname: '/tournament/[id]', params: { id: tournament[1] } } as Href;
   if (link.startsWith('/profile')) return '/profile' as Href;
   if (link.startsWith('/calendar')) return '/calendar' as Href;
-  if (link === '/') return '/' as Href;
+  // "/?games=ringer" (a ringer invitation) — Home, where Find a game lists it.
+  if (link === '/' || link.startsWith('/?')) return '/' as Href;
   return null;
 }
 

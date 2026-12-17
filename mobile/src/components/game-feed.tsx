@@ -51,7 +51,7 @@ import { authedPost } from '@/lib/authed-fetch';
 import { fmtKickoff, toDateKey } from '@/lib/match-dates';
 import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
-import { paymentIntentIdFrom } from '~/payments';
+import { onStripeAccount, paymentIntentIdFrom } from '~/payments';
 import { EnterTournamentSheet } from '~/components/enter-tournament-sheet';
 import { ChallengeSheet } from '~/components/challenge-sheet';
 import { DateDial, countByDate } from '~/components/date-dial';
@@ -75,7 +75,9 @@ const TYPE_ON: Record<Tab, boolean> = {
   all: true,
   matches: isOn('friendlies'),
   tournaments: true,
-  ringer: isOn('ringers'),
+  // Friendly fill-ins (flat fee to Uniter) or event ringers (the captain's
+  // price, paid to the team) — the phone's v1 has the second only.
+  ringer: isOn('ringers') || isOn('eventRingers'),
 };
 
 const GAME_TYPES = ([
@@ -133,7 +135,7 @@ export function GameFeed({
     loading: ringerLoading,
     unavailable: ringerUnavailable,
     reload: reloadRingers,
-  } = useRingerPosts(userId);
+  } = useRingerPosts(userId, { matches: isOn('ringers'), events: isOn('eventRingers') });
 
   // Men's / Women's / All, as on the web (lib/viewer-gender.ts): opens on the
   // team's category, else the viewer's own gender, else All. A game the team
@@ -167,22 +169,35 @@ export function GameFeed({
       try {
         const startRes = await authedPost('/api/ringer/create-intent', { requestId: post.id });
         const startData = await startRes.json();
+        // A free spot (price £0): the route has already put them in.
+        if (startData.joined) {
+          await reloadRingers();
+          Alert.alert("You're in", `You're playing for ${post.teamName}${post.eventTitle ? ` at ${post.eventTitle}` : ''}.`);
+          return;
+        }
         if (!startData.clientSecret) {
           Alert.alert('Could not start payment', startData.error ?? 'Try again in a moment.');
           return;
         }
         const clientSecret: string = startData.clientSecret;
+        // An event ringer pays the team's own Stripe account (a direct
+        // charge), so the sheet is shown on that account.
+        const stripeAccountId: string | undefined = startData.stripeAccountId;
 
-        const init = await initPaymentSheet({
-          merchantDisplayName: 'Uniter',
-          paymentIntentClientSecret: clientSecret,
-        });
-        if (init.error) {
-          Alert.alert('Could not start payment', init.error.message);
+        const show = async () => {
+          const init = await initPaymentSheet({
+            merchantDisplayName: stripeAccountId ? post.teamName : 'Uniter',
+            paymentIntentClientSecret: clientSecret,
+          });
+          if (init.error) return { error: init.error, init: true };
+          const shown = await presentPaymentSheet();
+          return { error: shown.error, init: false };
+        };
+        const present = stripeAccountId ? await onStripeAccount(stripeAccountId, show) : await show();
+        if (present.error && present.init) {
+          Alert.alert('Could not start payment', present.error.message);
           return;
         }
-
-        const present = await presentPaymentSheet();
         if (present.error) {
           // The sheet's own Cancel button surfaces as an error here too —
           // silently backing out of a payment isn't a failure worth an alert.
@@ -210,7 +225,10 @@ export function GameFeed({
         }
 
         await reloadRingers();
-        Alert.alert("You're in", `You're in the matchday squad for ${post.teamName}.`);
+        Alert.alert(
+          "You're in",
+          post.eventTitle ? `You're playing for ${post.teamName} at ${post.eventTitle}.` : `You're in the matchday squad for ${post.teamName}.`,
+        );
       } catch {
         Alert.alert('Something went wrong', "Couldn't reach the payment service. Please try again.");
       } finally {
@@ -749,9 +767,14 @@ function RingerCard({
     <View style={styles.card}>
       <View style={styles.cardHead}>
         <View style={[styles.kindBadge, { backgroundColor: '#EAF0FF', borderColor: '#C6D4FF' }]}>
-          <Text style={[styles.kindBadgeText, { color: theme.accent2 }]}>Fill In</Text>
+          <Text style={[styles.kindBadgeText, { color: theme.accent2 }]}>{post.kind === 'event' ? 'Ringer' : 'Fill In'}</Text>
         </View>
         <GenderBadge category={post.genderCategory} />
+        {post.invited && !post.joined && (
+          <View style={[styles.kindBadge, { backgroundColor: '#FFF6E3', borderColor: '#F5DCA6' }]}>
+            <Text style={[styles.kindBadgeText, { color: '#B07400' }]}>Invited</Text>
+          </View>
+        )}
         {post.joined && (
           <View style={styles.enteredBadge}>
             <Ionicons name="checkmark-circle" size={11} color={theme.accentInk} />
@@ -761,7 +784,7 @@ function RingerCard({
       </View>
 
       <Text style={styles.cardTitle}>{post.teamName}</Text>
-      <Text style={styles.cardSub}>vs {post.opponentName}</Text>
+      <Text style={styles.cardSub}>{post.kind === 'event' ? post.eventTitle : `vs ${post.opponentName}`}</Text>
 
       <View style={styles.metaRow}>
         <Ionicons name="time-outline" size={14} color={theme.textSecondary} />
@@ -788,7 +811,7 @@ function RingerCard({
       )}
 
       <View style={styles.cardFoot}>
-        <Text style={styles.price}>{money(post.pricePence)}</Text>
+        <Text style={styles.price}>{post.pricePence > 0 ? money(post.pricePence) : 'Free'}</Text>
         {post.joined ? (
           <Text style={styles.actionNote}>You&apos;re in the squad</Text>
         ) : blockedReason ? (

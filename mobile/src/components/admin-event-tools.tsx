@@ -5,13 +5,16 @@
 //   • Schedule          match length + break → a random round-robin, previewed
 //                       before anything is written, each game given a referee
 //                       from a team not playing in it (who is notified)
-//   • Results           the only place a fixture's score is written
+//   • Results           the only place a fixture's score is written, plus
+//                       each player's goals, assists and cards
+//                       (~/components/admin-fixture-stats-sheet)
+//   • Invite teams      with a discount (~/components/admin-invite-sheet)
+//   • Player ratings    1–10 per player, in a folding list
 //   • Remove a team     refunded first, then removed (/api/events/kick-team)
 //   • Take it down      cancelled and every buy-in refunded (/api/events/take-down)
 //
 // Same writes, same rules and same wording as the web page. Left on the web:
-// adding a single fixture by hand, re-rolling a referee, player ratings and
-// invitations.
+// adding a single fixture by hand and re-rolling a referee.
 //
 // Rendered by app/tournament/[id].tsx for an admin on one of Uniter's own
 // events. Scheduling and results are the hosting admin's; removing a team and
@@ -20,6 +23,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 
+import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { withOptionalColumn } from '@/lib/optional-column';
 import { isKickoffPast } from '@/lib/match-dates';
@@ -28,6 +32,8 @@ import { takeDownEvent } from '@/lib/take-down-event';
 import { kickTeamFromEvent } from '@/lib/kick-team';
 import { LINKED_FINANCE } from '@/lib/finance-mode';
 import { makeAdminStyles } from '~/components/admin-shell';
+import { AdminFixtureStatsSheet } from '~/components/admin-fixture-stats-sheet';
+import { AdminInviteSheet } from '~/components/admin-invite-sheet';
 import { fonts } from '~/theme';
 import { useTheme } from '~/use-theme';
 
@@ -40,18 +46,21 @@ export type AdminEvent = {
   max_teams: number;
   price_per_team_pence: number;
   status: string;
+  organiser_admin_name?: string | null;
 };
 type JoinedTeam = { team_id: string; team_name: string };
 export type AdminFixture = {
   id: string;
   scheduled_time: string | null;
+  home_team_id: string | null;
+  away_team_id: string | null;
   home_team_name: string | null;
   away_team_name: string | null;
   home_score: number | null;
   away_score: number | null;
   status: string;
 };
-type RosterPlayer = { player_id: string; name: string; team_id: string; team_name: string };
+type RosterPlayer = { player_id: string; name: string; team_id: string; team_name: string; is_ringer?: boolean };
 
 const timeToMin = (t: string) => {
   const [h, m] = t.split(':').map(Number);
@@ -95,6 +104,12 @@ export function AdminEventTools({
   const [scoreDraft, setScoreDraft] = useState<Record<string, { h: string; a: string }>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { user } = useAuth();
+  const [statsFor, setStatsFor] = useState<AdminFixture | null>(null);
+  const [inviting, setInviting] = useState(false);
+  const [ratingsOpen, setRatingsOpen] = useState(false);
+  const [ratings, setRatings] = useState<Record<string, number>>({});
+  const [ratingError, setRatingError] = useState<string | null>(null);
 
   const [kicking, setKicking] = useState<JoinedTeam | null>(null);
   const [kickReason, setKickReason] = useState('');
@@ -158,6 +173,25 @@ export function AdminEventTools({
         });
       }
     }
+    // Ringers who joined a team for this event play for it too.
+    const { data: ringers } = await supabase
+      .from('ringer_signups')
+      .select('player_id, team_id')
+      .eq('open_match_id', event.id);
+    const extra = (ringers ?? []).filter((r) => !pool.some((p) => p.player_id === r.player_id));
+    if (extra.length) {
+      const { data: rp } = await supabase.from('profiles').select('id, full_name').in('id', extra.map((r) => r.player_id as string));
+      const rn = new Map((rp ?? []).map((p) => [p.id as string, p.full_name as string]));
+      for (const r of extra) {
+        pool.push({
+          player_id: r.player_id as string,
+          name: rn.get(r.player_id as string) ?? 'Ringer',
+          team_id: r.team_id as string,
+          team_name: nameByTeam.get(r.team_id as string) ?? '',
+          is_ringer: true,
+        });
+      }
+    }
     setRoster(pool);
     // teamKey stands in for `teams`, which is a new array on every load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -165,6 +199,39 @@ export function AdminEventTools({
   useEffect(() => {
     if (isHost) void loadRoster();
   }, [isHost, loadRoster]);
+
+  // Saved ratings for this event (feeds the profile's "Event rating").
+  useEffect(() => {
+    if (!isHost) return;
+    void supabase
+      .from('admin_player_ratings')
+      .select('player_id, rating')
+      .eq('open_match_id', event.id)
+      .then(({ data }) => setRatings(Object.fromEntries((data ?? []).map((r) => [r.player_id as string, r.rating as number]))));
+  }, [isHost, event.id]);
+
+  const rate = async (p: RosterPlayer, rating: number) => {
+    if (!user) return;
+    setRatingError(null);
+    const prev = ratings[p.player_id];
+    setRatings((r) => ({ ...r, [p.player_id]: rating }));
+    // Upsert without `note`, so a note written on the web survives.
+    const { error: rErr } = await supabase.from('admin_player_ratings').upsert(
+      {
+        open_match_id: event.id,
+        player_id: p.player_id,
+        team_id: p.team_id,
+        team_name: p.team_name,
+        rated_by: user.id,
+        rating,
+      },
+      { onConflict: 'open_match_id,player_id' },
+    );
+    if (rErr) {
+      setRatings((r) => ({ ...r, [p.player_id]: prev }));
+      setRatingError(rErr.code === '42P01' ? 'Run supabase_admin_hosting.sql in Supabase first.' : rErr.message);
+    }
+  };
 
   // What the current settings would produce, before anything is written.
   const plan = useMemo(() => {
@@ -438,6 +505,11 @@ export function AdminEventTools({
                     {fx.away_team_name ?? 'TBC'}
                   </Text>
                 </View>
+                <Pressable onPress={() => setStatsFor(fx)} hitSlop={6} style={{ marginTop: 6 }}>
+                  <Text style={[s.body, { color: theme.accentInk, fontFamily: fonts.semibold }]}>
+                    Players, goals &amp; assists ›
+                  </Text>
+                </Pressable>
                 {dirty && (
                   <Pressable
                     onPress={() => saveResult(fx)}
@@ -453,6 +525,91 @@ export function AdminEventTools({
       )}
 
       {error && <Text style={s.error}>{error}</Text>}
+
+      {isHost && !cancelled && !started && teams.length < event.max_teams && (
+        <Pressable onPress={() => setInviting(true)} style={[s.card, s.row]}>
+          <Text style={s.bold}>Invite teams</Text>
+          <Text style={s.muted}>With a discount if you like ›</Text>
+        </Pressable>
+      )}
+
+      {/* Player ratings — the list folds away, since it is every player in
+          every entered squad. */}
+      {isHost && roster.length > 0 && (
+        <View style={s.card}>
+          <Pressable onPress={() => setRatingsOpen((o) => !o)} style={s.row} hitSlop={6}>
+            <Text style={s.bold}>Player ratings</Text>
+            <Text style={s.muted}>
+              {Object.keys(ratings).length}/{roster.length} rated {ratingsOpen ? '▲' : '▼'}
+            </Text>
+          </Pressable>
+          {ratingsOpen && (
+            <View style={{ gap: 10, marginTop: 10 }}>
+              <Text style={s.muted}>1–10 for how each player did. It shows on their profile as an event rating.</Text>
+              {teams.map((t) => {
+                const players = roster.filter((p) => p.team_id === t.team_id);
+                if (players.length === 0) return null;
+                return (
+                  <View key={t.team_id} style={{ gap: 8 }}>
+                    <Text style={[s.label, { marginBottom: 0 }]}>{t.team_name}</Text>
+                    {players.map((p) => (
+                      <View key={p.player_id} style={{ gap: 4 }}>
+                        <Text style={s.body}>
+                          {p.name}
+                          {p.is_ringer ? <Text style={s.muted}> · ringer</Text> : null}
+                        </Text>
+                        <View style={{ flexDirection: 'row', gap: 4 }}>
+                          {Array.from({ length: 10 }, (_, k) => k + 1).map((n) => {
+                            const on = ratings[p.player_id] === n;
+                            return (
+                              <Pressable
+                                key={n}
+                                onPress={() => void rate(p, n)}
+                                style={[s.pill, { flex: 1, alignItems: 'center', paddingHorizontal: 0, paddingVertical: 5 }, on && s.pillLive]}>
+                                <Text style={[s.pillText, { fontSize: 12 }, on && s.pillLiveText]}>{n}</Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                );
+              })}
+              {ratingError && <Text style={s.error}>{ratingError}</Text>}
+            </View>
+          )}
+        </View>
+      )}
+
+      {statsFor && user && (
+        <AdminFixtureStatsSheet
+          fixture={statsFor}
+          openMatchId={event.id}
+          roster={roster}
+          userId={user.id}
+          onClose={() => setStatsFor(null)}
+          onSaved={() => {
+            setStatsFor(null);
+            setScoreDraft((prev) => {
+              const next = { ...prev };
+              delete next[statsFor.id];
+              return next;
+            });
+            void onChanged();
+          }}
+        />
+      )}
+      {inviting && user && (
+        <AdminInviteSheet
+          openMatchId={event.id}
+          title={event.title}
+          buyInPence={event.price_per_team_pence}
+          userId={user.id}
+          inviterName={event.organiser_admin_name ?? 'Uniter'}
+          onClose={() => setInviting(false)}
+        />
+      )}
 
       {canRemove && teams.length > 0 && (
         <View style={[s.card, { gap: 8 }]}>
