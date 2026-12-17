@@ -10,11 +10,32 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   nothing to port unless the phone grows venue screens. Adds `lib/venue-pitches.ts`
   (shape-stable, new).
 
-- **Web's Members sub-tabs (16 Nov)** — Squad · Requests · Scout · Watchlist.
-  The phone keeps one Members list with join requests on top; Scout and
-  Watchlist have no phone screen (the Transfer Market is its own screen).
+## Latest — 2026-12-17, Claude Code: request form wipe, poll/payment bell, Home badges, phone Members sub-tabs
 
-## Latest — 2026-12-17, Claude Code: admin hub on the phone (`mobile`)
+- **New payment request form wiped itself** (both apps). The form reset its fields in an
+  effect keyed on `joiningFee`; Team finance reloads every 15s (and, on the phone, on
+  return from the photo library), each reload is a new object, so typing was cleared
+  mid-form. Web `components/finance/CreateRequestSheet.tsx` keys the reset on `mode`
+  only; phone `finance-sheets.tsx` resets on a tap of the switch.
+- **Bell notifications** for things the captain sends. A new poll
+  (`createAvailabilityPoll`, shared) notifies the squad but the sender, type
+  `availability_poll`, link `/` — client insert, best-effort. A payment request /
+  joining fee / match fee (`/api/finance/requests`) notifies its recipients, type
+  `payment_request`, link `/my-team/finance`, beside the existing DM
+  (`sendFinanceNotifications` in `lib/team-finance-server.ts`). Raising the joining fee
+  does too.
+- **Red badges on the phone's Home** (`mobile/src/components/status-strips.tsx`): the
+  Team finance tile/strip counts requests the viewer still owes on (`Owed.myOpenRequests`,
+  new, additive, from `/api/finance/owed`); the Availability tile/strip shows how many
+  things await the viewer's answer (the live poll + unanswered fixtures). Both clear when
+  paid / answered. The web Home has no such badge yet.
+- **Phone My Team → Members** has the web's sub-tabs: Squad · Requests · Scout ·
+  Watchlist (`mobile/src/components/watchlist.tsx`, new). Join-request links open
+  `sub=requests`. Scout has the Transfer Market only (no Search screen on the phone).
+- Checks: `tsc` clean on web and `mobile/`; eslint clean on touched files. Not tested
+  on a device; no OTA published.
+
+## 2026-12-17, Claude Code: admin hub on the phone (`mobile`)
 
 User: the phone's v1 stays "Uniter hosts events, teams enter"; a Uniter admin
 should get only an admin hub on the phone. Done on `mobile`, not pushed, no OTA.

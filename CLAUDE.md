@@ -681,7 +681,8 @@ that reads or writes either.
 - **The poll** (`availability_requests` / `availability_responses`) asks which of several
   **proposed** dates a player could make. A captain creates one from `PollStatusTile` or
   `/my-team/collect-availability`. A team has exactly one live poll; posting new dates
-  replaces it.
+  replaces it. Creating one rings the bell for the rest of the squad
+  (`availability_poll`, opening Home).
 - **The fixture answer** (`match_confirmations`, status `confirmed | declined | pending`)
   is per game and stays editable up to kickoff. A friendly keys off `match_id`, a tournament
   entry off `open_match_id` (`supabase_event_availability.sql`) — a tournament has no
@@ -999,7 +1000,8 @@ the team's account** (`stripeAccount`; the web loads Stripe.js for it with
 seller: Stripe takes its processing fee from the team and handles refunds and
 disputes. The fee added on top (`lib/payment-fee.ts`) covers that, Uniter
 takes no application fee, and there's no "save this card" (a saved card lives
-on Uniter's account). Uniter does not refund payment requests; a member asks
+on Uniter's account). Sending a request DMs each recipient and rings their
+bell (`payment_request`, opening Team finance). Uniter does not refund payment requests; a member asks
 the team. Its events only reach Uniter on a **Connect webhook endpoint**
 (same URL, `STRIPE_CONNECT_WEBHOOK_SECRET`); `/api/finance/confirm-payment`
 covers the payer who comes back. Event entries and friendlies charged on a

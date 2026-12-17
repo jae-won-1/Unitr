@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import BottomSheet from "@/components/BottomSheet";
 import { DatePicker } from "@/components/DateTimePickers";
 import { feeOnTop, PAYMENT_FEE_ENABLED } from "@/lib/payment-fee";
@@ -44,7 +44,12 @@ export default function CreateRequestSheet({ teamId, squad, userId, joiningFee, 
 
   // Switching to the joining fee loads the one the team already has, so
   // "setting" it reads as changing a figure rather than starting again.
+  // Keyed on `mode` alone: Team finance reloads every 15s and each reload is a
+  // new `joiningFee` object, so depending on it wiped whatever was being typed.
+  const joiningFeeRef = useRef(joiningFee);
+  joiningFeeRef.current = joiningFee;
   useEffect(() => {
+    const joiningFee = joiningFeeRef.current;
     if (mode === "fee") {
       setTitle(joiningFee?.title ?? "Joining fee");
       setDescription(joiningFee?.description ?? "");
@@ -55,7 +60,7 @@ export default function CreateRequestSheet({ teamId, squad, userId, joiningFee, 
       setTitle(""); setDescription(""); setAmount(""); setDueDate("");
     }
     setError(null);
-  }, [mode, joiningFee]);
+  }, [mode]);
 
   useEffect(() => {
     if (!image) { setPreview(null); return; }

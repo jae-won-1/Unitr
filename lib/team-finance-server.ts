@@ -121,3 +121,18 @@ export async function sendFinanceMessages(
   );
   if (error) console.error("team-finance: message failed:", error.message);
 }
+
+/** The bell, beside the DM: a row per recipient (never the sender) opening Team finance. */
+export async function sendFinanceNotifications(
+  senderId: string,
+  receiverIds: string[],
+  title: string,
+  body: string,
+): Promise<void> {
+  const out = [...new Set(receiverIds)].filter((id) => id !== senderId);
+  if (out.length === 0) return;
+  const { error } = await adminSupabase.from("notifications").insert(
+    out.map((user_id) => ({ user_id, type: "payment_request", title, body, link: "/my-team/finance" })),
+  );
+  if (error) console.error("team-finance: notification failed:", error.message);
+}
