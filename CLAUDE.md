@@ -145,6 +145,8 @@ pick of `lib/app-scope.native.ts` (`"v1"`). In v1 `isOn()` is false for `pitchBo
 the phone's `/book` opens only for Post a Match's "Lock in a pitch first"); the phone leaves those entry
 points out, lists only Uniter-hosted events (`canEnterEvent`, applied in
 `lib/game-feed.ts`), and renders `SwitchedOff` on `/book` and `/post-match` if reached.
+`eventRingers` (ringers for a team's event entry, below) is on everywhere, v1 included
+(user, 17 Dec) — the phone's Fill In lists only those.
 On the web every `isOn()` is true, so the shared `lib/` changes are inert there.
 
 **Nothing is refused by the server.** The routes run on the web side and serve the full
@@ -584,8 +586,16 @@ root layout's Gate keeps `role === 'admin'` on `/admin` (Hub · Host an event ·
 `mobile/src/components/admin-event-tools.tsx` adds the organiser tools for Uniter's own
 events — takings, schedule (match length + break, previewed), results, remove a team, take
 down — with the web page's writes and routes. No tabs, Home, Calendar or Profile; Sign out
-is on the Hub. Left on the web: Finance, adding one fixture by hand, re-rolling a referee,
-player ratings and invitations.
+is on the Hub. Also there: inviting teams (with a discount), player ratings (1–10, in a
+folding list) and **per-fixture stats** — who played, goals, assists, yellow/red cards
+(`admin-fixture-stats-sheet.tsx` → `tournament_match_players`), saved with the score.
+`lib/stats.ts` folds those rows into every player's and team's record beside friendlies.
+Left on the web: Finance, adding one fixture by hand, re-rolling a referee.
+
+**Event revenue counts card payments only** (user, 17 Dec): `lib/event-revenue.ts` asks
+`/api/admin/event-revenue` (staff only), which sums the `spend` rows entries write to
+`team_finance_entries`, net of refunds, and reports the buy-in under each charge (the
+payment fee taken off). Entries paid from team credit before 2 Dec are not counted.
 
 `/admin/create` uses the app's own `DatePicker` / `TimePicker` for the date and the
 block's start and end, not the browser's native `date`/`time` inputs — staff post these
@@ -837,8 +847,24 @@ Variants:
   anything paid, and the `enter_own_tournament` RPC for an organiser fielding a team in their
   own tournament, where there is no buy-in to take. `open_match_teams` takes no client
   inserts — an open policy there meant a team could enter a paid event for free.
-- **Ringers** — a guest pays Uniter a **flat £5 by card**. It never touches team credit or the
+- **Ringers** — in a friendly, a guest pays Uniter a **flat £5 by card**. It never touches team credit or the
   pitch split, and a ringer is excluded from settlement via `match_confirmations.is_ringer`.
+- **Event ringers** (user, 17 Dec; `lib/ringer-server.ts`, `supabase_event_ringers.sql`) — a
+  team leader whose team is entered in an event posts a ringer request on the event's page
+  (phone: `event-ringer-panel.tsx`), from entry to kickoff: spots, positions, and a **price
+  they choose** (£0–£50), public in Find Games → Fill In or invite-only, plus invitations to
+  named registered players (`ringer_invitations`, bell notification). The ringer pays it as a
+  **direct charge on the team's linked Stripe account** plus the payment fee — Uniter holds
+  nothing — so a paid request needs Team finance's bank account (`/api/ringer/request`
+  refuses without one); £0 joins without paying. `/api/ringer/create-intent` and
+  `/api/ringer/join` branch on the request's `open_match_id`; `finalizeEventRinger` (also run
+  by the Connect webhook, idempotent on the intent) writes the signup, a confirmed
+  `is_ringer` answer for the event, a `ringer` row in `team_finance_entries` (the tracked
+  balance) and tells the leaders; it refunds the card if the spot has gone. Someone in the
+  squad or in another team entered in the same event can't ring. Settle match fees leaves
+  ringers out. Not done: refunding ringers when the event is taken down or the team removed
+  (the team, as seller, refunds from Stripe); the web's Fill In still lists friendly
+  ringers only.
 - **Refunds** — **team credit top-ups are not refundable to players.** Credit is a
   prepayment for the team's pitches and events, spent and never withdrawn; every top-up
   sheet says so before the payer pays (`lib/team-credit-terms.ts`, the one copy of the
@@ -1141,6 +1167,7 @@ Core chain: `match_posts → challenges → matches → match_confirmations`.
 | `supabase_account_deletion.sql` | `hand_over_team()` (captaincy to a co-captain, re-filing the captain-keyed rows) and `delete_auth_identities()`, both service-role only — called by `/api/team/hand-over` and `/api/account/delete`; run after `supabase_co_captains.sql`, `supabase_captain_joining_fee.sql`, `supabase_joining_fee_current.sql`, `supabase_pilot_security.sql` |
 | `supabase_gender_non_binary.sql` | `profiles.gender` accepts `non_binary` again; run after `supabase_gender_categories.sql` |
 | `supabase_venue_payout_accounts.sql` | `venue_payout_accounts` — a venue's Stripe account per Stripe mode (charges ready, payouts enabled, who linked it), backfilled from `pitches.stripe_account_id`. RLS on, no policies (server only). Additive; until it is run live mode falls back to the pitches column and preview mode can't link a venue. No dependencies |
+| `supabase_event_ringers.sql` | Ringer requests/signups for an event entry (`open_match_id`, `invite_only`), `ringer_invitations`, `ringer` kind in `team_finance_entries`, `tournament_match_players` (per-fixture goals/assists/cards) + `can_record_event_stats()`; ringer requests become leader-only writes and signups server-only. Run after `supabase_ringers.sql`, `supabase_event_availability.sql`, `supabase_co_captains.sql`, `supabase_gender_categories.sql`, `supabase_team_finance.sql`, `supabase_tournament_schedule.sql` |
 | `supabase_card_and_credit_lockdown.sql` | `profiles` card columns (`stripe_customer_id`, `stripe_payment_method_id`, `card_brand`, `card_last4`) writable only by the server — a client may clear them, never set them; `record_cash_credit` and `reimburse_team` become service-role only. **Run only once the card-save routes are deployed**; after `supabase_pilot_security.sql`, `supabase_card_on_file.sql`, `supabase_co_captains.sql`, `supabase_team_tournaments.sql` |
 
 ## Conventions worth knowing

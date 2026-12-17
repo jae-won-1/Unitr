@@ -48,7 +48,7 @@ export type FinanceRequest = {
 
 export type FinanceEntry = {
   id: string;
-  kind: "adjustment" | "expense" | "spend";
+  kind: "adjustment" | "expense" | "spend" | "ringer";
   amountPence: number;         // signed: money out is negative
   note: string | null;
   createdAt: string;

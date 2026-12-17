@@ -5,6 +5,10 @@ import { ensureStripeCustomer } from "@/lib/stripe-customer";
 import { getCaller, unauthorized } from "@/lib/api-auth";
 import { paymentRateLimit } from "@/lib/rate-limit";
 import { playerCategoryRefusal } from "@/lib/gender-entry";
+import { feeOnTop } from "@/lib/payment-fee";
+import {
+  eventRingerRefusal, finalizeEventRinger, loadEventRingerRequest, loadRingerEvent, teamPayeeAccount,
+} from "@/lib/ringer-server";
 
 // Card payment for a ringer spot. The price is a flat fee paid to Uniter and
 // is read from the request row server-side — never from the client — so the
@@ -25,6 +29,57 @@ export async function POST(req: NextRequest) {
     const { requestId } = await req.json();
     if (!requestId) {
       return NextResponse.json({ error: "Missing requestId" }, { status: 400 });
+    }
+
+    // A ringer for a team's entry in an event (lib/ringer-server.ts): the
+    // captain's price, paid straight into the team's own account — or, for a
+    // free spot, no payment at all.
+    const eventRequest = await loadEventRingerRequest(requestId);
+    if (eventRequest) {
+      const refusal = await eventRingerRefusal(eventRequest, playerId);
+      if (refusal) return NextResponse.json({ error: refusal }, { status: 409 });
+      const pricePence = Math.max(0, Math.round(eventRequest.price_pence ?? 0));
+      if (pricePence === 0) {
+        const outcome = await finalizeEventRinger(null, null, { requestId, playerId });
+        if (outcome.status === "refunded") return NextResponse.json({ error: outcome.message }, { status: 409 });
+        return NextResponse.json({ joined: true, amountPence: 0 });
+      }
+      const stripeAccount = await teamPayeeAccount(eventRequest.team_id);
+      if (!stripeAccount) {
+        return NextResponse.json(
+          { error: "This team can't take card payments right now. Ask the captain to check Team finance." },
+          { status: 409 },
+        );
+      }
+      const event = await loadRingerEvent(eventRequest.open_match_id);
+      const feePence = feeOnTop(pricePence);
+      const paymentIntent = await stripe.paymentIntents.create(
+        {
+          amount: pricePence + feePence,
+          currency: "gbp",
+          automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+          // finalizeEventRinger reads everything off this metadata.
+          metadata: {
+            type: "event_ringer",
+            requestId,
+            playerId,
+            openMatchId: eventRequest.open_match_id,
+            teamId: eventRequest.team_id,
+            pricePence: String(pricePence),
+            feePence: String(feePence),
+          },
+          description: `Uniter ringer — ${event?.title ?? "event"}`,
+          ...(email ? { receipt_email: email } : {}),
+        },
+        { stripeAccount },
+      );
+      return NextResponse.json({
+        clientSecret: paymentIntent.client_secret,
+        stripeAccountId: stripeAccount,
+        amountPence: pricePence + feePence,
+        pricePence,
+        feePence,
+      });
     }
 
     const { data: request } = await adminSupabase

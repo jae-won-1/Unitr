@@ -28,6 +28,9 @@ export type Feature =
   | "friendlies"
   /** Paid fill-in spots in a friendly. */
   | "ringers"
+  /** Ringers for a team's entry in an event — the captain's price, paid into
+   *  the team's own account (lib/ringer-server.ts). */
+  | "eventRingers"
   /** Entering an event a team or a venue hosts, as opposed to Uniter's own. */
   | "teamAndVenueEvents"
   /** Venue accounts — the account-type choice at sign-up. */
@@ -42,6 +45,9 @@ export const FEATURES: Record<Feature, boolean> = {
   // `true` in that merge. main has `true`; this line must never reach main.
   friendlies: full,
   ringers: full,
+  // In the store release (user, 17 Dec): last-minute drop-outs are one of the
+  // problems v1 is for, and the money goes to the team, not Uniter.
+  eventRingers: true,
   teamAndVenueEvents: full,
   venues: full,
 };
@@ -55,6 +61,7 @@ export const OFF_REASON: Record<Feature, string> = {
   pitchBooking: "Booking a pitch isn't available in this version of Uniter.",
   friendlies: "Posting and accepting friendlies isn't available in this version of Uniter.",
   ringers: "Fill-in games aren't available in this version of Uniter.",
+  eventRingers: "Ringers aren't available in this version of Uniter.",
   teamAndVenueEvents: "Only Uniter's own events can be entered in this version of Uniter.",
   venues: "Venue accounts aren't available in this version of Uniter.",
 };

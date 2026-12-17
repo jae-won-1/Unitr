@@ -86,7 +86,10 @@ export async function loadSettleRoster(
   // this date (carried over at entry — lib/event-availability.ts) and then
   // track every change made after it, right up to kickoff.
   const participants = new Set<string>();
-  for (const c of (confs ?? []).filter((c) => c.status === "confirmed")) participants.add(c.player_id);
+  // Squad only: a ringer has a confirmed row too, but paid already
+  // (lib/ringer-server.ts) and is never asked again.
+  const squadIds = new Set(roster.map((p) => p.player_id));
+  for (const c of (confs ?? []).filter((c) => c.status === "confirmed" && squadIds.has(c.player_id))) participants.add(c.player_id);
 
   // Nobody answered the fixture itself — fall back to the poll.
   // Find the poll whose date_options include an entry matching match_date,

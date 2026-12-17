@@ -72,12 +72,38 @@ const NO_ASSISTS = "match_id, player_id, started, subbed_on, goals";
 // `assists` if that column doesn't exist yet. Returns [] rather than throwing —
 // a stats panel that renders empty beats a page that dies.
 async function selectResultPlayers(column: "team_id" | "player_id", value: string): Promise<ResultPlayerRow[]> {
+  const [friendlies, tournament] = await Promise.all([
+    selectFriendlyPlayers(column, value),
+    selectTournamentPlayers(column, value),
+  ]);
+  return [...friendlies, ...tournament];
+}
+
+async function selectFriendlyPlayers(column: "team_id" | "player_id", value: string): Promise<ResultPlayerRow[]> {
   const first = await supabase.from("match_result_players").select(WITH_ASSISTS).eq(column, value);
   if (!first.error) return (first.data ?? []) as unknown as ResultPlayerRow[];
 
   const retry = await supabase.from("match_result_players").select(NO_ASSISTS).eq(column, value);
   if (retry.error) return [];
   return (retry.data ?? []) as unknown as ResultPlayerRow[];
+}
+
+// A tournament fixture's player stats, recorded by the event's organiser
+// (supabase_event_ringers.sql → tournament_match_players). A row means the
+// player played; there is no bench in the organiser's record. [] until the
+// migration is run.
+async function selectTournamentPlayers(column: "team_id" | "player_id", value: string): Promise<ResultPlayerRow[]> {
+  const { data, error } = await supabase.from("tournament_match_players")
+    .select("tournament_match_id, player_id, goals, assists").eq(column, value);
+  if (error) return [];
+  return (data ?? []).map((r) => ({
+    match_id: r.tournament_match_id as string,
+    player_id: r.player_id as string,
+    started: true,
+    subbed_on: false,
+    goals: (r.goals as number) ?? 0,
+    assists: (r.assists as number) ?? 0,
+  }));
 }
 
 /**
@@ -88,22 +114,37 @@ async function selectResultPlayers(column: "team_id" | "player_id", value: strin
  * and score each one from both ends at once.
  */
 export async function loadTeamStats(teamId: string): Promise<TeamStats> {
-  const { data, error } = await supabase
-    .from("match_results")
-    .select("match_id, team_score, opponent_score")
-    .eq("team_id", teamId);
-
-  if (error || !data || data.length === 0) return EMPTY_TEAM_STATS;
+  const [{ data, error }, { data: fixtures }] = await Promise.all([
+    supabase
+      .from("match_results")
+      .select("match_id, team_score, opponent_score")
+      .eq("team_id", teamId),
+    // Tournament games whose score the organiser has saved.
+    supabase
+      .from("tournament_matches")
+      .select("id, home_team_id, away_team_id, home_score, away_score, status")
+      .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
+      .eq("status", "played"),
+  ]);
 
   // One row per match — a re-submitted result could leave duplicates, and a
   // team's record should not depend on how many times someone hit save.
   const byMatch = new Map<string, { team_score: number; opponent_score: number }>();
-  for (const r of data) {
+  for (const r of error ? [] : data ?? []) {
     byMatch.set(r.match_id, {
       team_score: r.team_score ?? 0,
       opponent_score: r.opponent_score ?? 0,
     });
   }
+  for (const f of fixtures ?? []) {
+    if (f.home_score == null || f.away_score == null) continue;
+    const home = f.home_team_id === teamId;
+    byMatch.set(`t:${f.id}`, {
+      team_score: (home ? f.home_score : f.away_score) as number,
+      opponent_score: (home ? f.away_score : f.home_score) as number,
+    });
+  }
+  if (byMatch.size === 0) return EMPTY_TEAM_STATS;
 
   const stats = { ...EMPTY_TEAM_STATS };
   for (const { team_score, opponent_score } of byMatch.values()) {
