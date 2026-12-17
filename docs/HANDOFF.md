@@ -10,9 +10,17 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   nothing to port unless the phone grows venue screens. Adds `lib/venue-pitches.ts`
   (shape-stable, new).
 
-## Latest — 2026-12-17 (evening), Claude Code: event ringers, admin stats/ratings/invites, card revenue
+## Latest — 2026-12-17 (late), Claude Code: ringers refunded on take-down
 
-On `mobile`, not pushed, no OTA. **Shared server code changed** — the phone
+`refundEventRingers` (`lib/ringer-server.ts`) runs in `/api/events/take-down`: each paid
+event ringer refunded on the team's Stripe account, a negative `ringer` finance row,
+signup `refunded`, bell to the ringer; open requests/invites cancelled. Take-down
+messages on both apps count the ringers. Checked: `tsc` + lint both apps; not run
+against Stripe. Removing one team (kick-team) still doesn't refund its ringers.
+
+## Earlier — 2026-12-17 (evening), Claude Code: event ringers, admin stats/ratings/invites, card revenue
+
+Pushed and deployed (`main` 407d659), OTA ca1c2d0d (17 Dec); SQL run. **Shared server code changed** — the phone
 needs it deployed (cherry-pick the shared commit onto `main`) and
 `supabase_event_ringers.sql` run before any of it works. Rules in CLAUDE.md
 (Event ringers; Admin).
@@ -31,7 +39,7 @@ needs it deployed (cherry-pick the shared commit onto `main`) and
   errors in this folder), eslint on changed files, phone `tsc`, `expo lint`,
   Android `expo export`, the fee-inverse arithmetic. **Nothing run against
   Stripe or the database; no device test.**
-- Open: ringers aren't refunded on take-down/kick; web screens for event
+- Open: ringers aren't refunded on kick (take-down: done, above); web screens for event
   ringers (Fill In, captain panel) not built; ringer requests' write policy
   is now leader-only (the web's friendly panel already writes as a leader).
 

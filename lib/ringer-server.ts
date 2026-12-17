@@ -215,3 +215,88 @@ export async function finalizeEventRinger(
   }
   return { status: "joined" };
 }
+
+/**
+ * Give every paid ringer of an event their money back, for a take-down. Each
+ * paid on the team's own Stripe account, so the refund is made there and comes
+ * off the team's tracked balance as a negative `ringer` row. Free ringers have
+ * nothing to refund. Open requests are cancelled.
+ *
+ * Safe to run again: a refunded signup is marked `refunded` and skipped, Stripe
+ * refuses a second refund of the same payment, and the balance row is written
+ * once per intent. Returns what was refunded and any that failed.
+ */
+export async function refundEventRingers(
+  openMatchId: string, actorId: string,
+): Promise<{ refundedPence: number; refunded: number; failed: number }> {
+  await adminSupabase.from("ringer_requests").update({ status: "cancelled" })
+    .eq("open_match_id", openMatchId).in("status", ["open", "filled"]);
+  const { data: requests } = await adminSupabase.from("ringer_requests").select("id")
+    .eq("open_match_id", openMatchId);
+  const requestIds = (requests ?? []).map((r) => r.id as string);
+  if (requestIds.length) {
+    await adminSupabase.from("ringer_invitations").update({ status: "cancelled" })
+      .eq("status", "pending").in("request_id", requestIds);
+  }
+
+  const { data: signups, error } = await adminSupabase.from("ringer_signups")
+    .select("id, team_id, player_id, amount_pence, stripe_payment_intent_id")
+    .eq("open_match_id", openMatchId).eq("status", "paid")
+    .not("stripe_payment_intent_id", "is", null);
+  if (error) throw new Error(`ringer refund lookup failed: ${error.message}`);
+
+  const event = await loadRingerEvent(openMatchId);
+  const accounts = new Map<string, string | null>();
+  let refundedPence = 0, refunded = 0, failed = 0;
+
+  for (const s of signups ?? []) {
+    const intentId = s.stripe_payment_intent_id as string;
+    const teamId = s.team_id as string;
+    const pence = Number(s.amount_pence) || 0;
+    try {
+      if (!accounts.has(teamId)) accounts.set(teamId, (await loadFinanceAccount(teamId))?.stripe_account_id ?? null);
+      const stripeAccount = accounts.get(teamId);
+      try {
+        await stripe.refunds.create(
+          { payment_intent: intentId, metadata: { type: "event_ringer_cancel_refund", openMatchId, actorId } },
+          { idempotencyKey: `ringer-cancel-refund-${intentId}`, ...(stripeAccount ? { stripeAccount } : {}) },
+        );
+      } catch (err) {
+        // Refunded already (by hand in Stripe, or an earlier run past the
+        // idempotency window): the money is back, so carry on and record it.
+        if ((err as { code?: string }).code !== "charge_already_refunded") throw err;
+      }
+
+      const { data: back } = await adminSupabase.from("team_finance_entries").select("id")
+        .eq("team_id", teamId).eq("kind", "ringer").eq("stripe_payment_intent_id", intentId)
+        .lt("amount_pence", 0).maybeSingle();
+      if (!back && pence > 0) {
+        const { error: rowErr } = await adminSupabase.from("team_finance_entries").insert({
+          team_id: teamId,
+          kind: "ringer",
+          amount_pence: -pence,
+          note: `Ringer refund — event cancelled${event ? ` · ${event.title}` : ""}`,
+          created_by: actorId,
+          open_match_id: openMatchId,
+          stripe_payment_intent_id: intentId,
+        });
+        if (rowErr) console.error(`ringer refund: finance row failed for ${intentId}:`, rowErr.message);
+      }
+
+      await adminSupabase.from("ringer_signups").update({ status: "refunded" }).eq("id", s.id);
+      await adminSupabase.from("notifications").insert({
+        user_id: s.player_id,
+        type: "ringer_refunded",
+        title: `${event?.title ?? "An event"} was cancelled`,
+        body: `You were down to play as a ringer. Your £${(pence / 100).toFixed(2)} has been refunded to the card that paid.`,
+        link: "/calendar",
+      });
+      refundedPence += pence;
+      refunded += 1;
+    } catch (err) {
+      failed += 1;
+      console.error(`ringer refund failed for ${intentId}:`, (err as Error).message);
+    }
+  }
+  return { refundedPence, refunded, failed };
+}

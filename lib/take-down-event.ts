@@ -14,6 +14,9 @@ import { authedPost } from "@/lib/authed-fetch";
 export type EventTakeDownResult = {
   refundedPence: number;
   refundedTeams: number;
+  /** Paid ringers whose money went back (lib/ringer-server.ts). */
+  refundedRingers?: number;
+  refundedRingerPence?: number;
   alreadyDown: boolean;
   warning?: string;
 };

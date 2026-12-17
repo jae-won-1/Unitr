@@ -863,7 +863,11 @@ Variants:
   `is_ringer` answer for the event, a `ringer` row in `team_finance_entries` (the tracked
   balance) and tells the leaders; it refunds the card if the spot has gone. Someone in the
   squad or in another team entered in the same event can't ring. Settle match fees leaves
-  ringers out. Not done: refunding ringers when the event is taken down or the team removed
+  ringers out. **Taking the event down refunds every paid ringer** (`refundEventRingers`,
+  run by `/api/events/take-down`): on the team's account, a negative `ringer` row off its
+  balance, the signup marked `refunded`, the ringer told; open requests and invites are
+  cancelled. Idempotent, so taking it down again retries a failed one. The processing
+  fee Stripe kept is the team's loss. Not done: refunding a removed team's ringers
   (the team, as seller, refunds from Stripe); the web's Fill In still lists friendly
   ringers only.
 - **Refunds** — **team credit top-ups are not refundable to players.** Credit is a

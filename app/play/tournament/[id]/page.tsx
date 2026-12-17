@@ -455,12 +455,15 @@ export default function TournamentDetailPage() {
     const res = await takeDownEvent(t.id, takeDownReason.trim());
     setTakeDownBusy(false);
     if ("error" in res) { setTakeDownError(res.error); return; }
-    const { refundedPence, refundedTeams, warning } = res.result;
+    const { refundedPence, refundedTeams, refundedRingers = 0, refundedRingerPence = 0, warning } = res.result;
+    const ringerNote = refundedRingers > 0
+      ? ` £${(refundedRingerPence / 100).toFixed(2)} refunded to ${refundedRingers} ringer${refundedRingers === 1 ? "" : "s"}.`
+      : "";
     setTakeDownNote(
       warning ??
       (refundedTeams > 0
-        ? `Taken down. £${(refundedPence / 100).toFixed(2)} returned to ${refundedTeams} team${refundedTeams === 1 ? "" : "s"}.`
-        : "Taken down. No buy-ins had been taken, so nothing was refunded."),
+        ? `Taken down. £${(refundedPence / 100).toFixed(2)} returned to ${refundedTeams} team${refundedTeams === 1 ? "" : "s"}.${ringerNote}`
+        : `Taken down. No buy-ins had been taken, so nothing was refunded.${ringerNote}`),
     );
     setConfirmingTakeDown(false);
     setTakeDownReason("");

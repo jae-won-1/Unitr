@@ -3,6 +3,7 @@ import { adminSupabase } from "@/lib/supabase-admin";
 import { getCallerId, isAdmin, forbidden, unauthorized } from "@/lib/api-auth";
 import { LINKED_FINANCE } from "@/lib/finance-mode";
 import { refundEventEntryToCard } from "@/lib/event-entry-server";
+import { refundEventRingers } from "@/lib/ringer-server";
 
 // Where a returned buy-in lands: team credit, or — on linked finance, where
 // there is no credit — the card that paid (lib/event-entry-server.ts).
@@ -127,6 +128,21 @@ export async function POST(req: NextRequest) {
       if (pence > 0) { refundedPence += pence; refundedTeams += 1; }
     }
 
+    // Ringers paid the teams directly for a game that isn't happening, so
+    // their money goes back too (lib/ringer-server.ts), off each team's
+    // tracked balance. Idempotent, like the buy-ins.
+    let ringers = { refundedPence: 0, refunded: 0, failed: 0 };
+    try {
+      ringers = await refundEventRingers(openMatchId, callerId);
+    } catch (err) {
+      console.error("take-down ringer refunds failed:", (err as Error).message);
+      ringers.failed = 1;
+    }
+    if (ringers.failed > 0) {
+      refundError = (refundError ? refundError + " " : "")
+        + "At least one ringer couldn't be refunded — take the event down again to retry, or check Stripe.";
+    }
+
     // A pending invitation is an offer to buy into an event that no longer
     // exists. Leave accepted and declined ones alone — those are history.
     await adminSupabase.from("tournament_invitations")
@@ -167,6 +183,8 @@ export async function POST(req: NextRequest) {
       alreadyDown,
       refundedPence,
       refundedTeams,
+      refundedRingers: ringers.refunded,
+      refundedRingerPence: ringers.refundedPence,
       ...(refundError ? { warning: refundError } : {}),
     });
   } catch (err) {
