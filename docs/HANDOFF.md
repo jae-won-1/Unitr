@@ -29,11 +29,13 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   `payment_request`, link `/my-team/finance`, beside the existing DM
   (`sendFinanceNotifications` in `lib/team-finance-server.ts`). Raising the joining fee
   does too.
-- **Red badges on the phone's Home** (`mobile/src/components/status-strips.tsx`): the
+- **Red badges on Home, both apps** (phone `status-strips.tsx`; web `components/CountBadge.tsx`
+  on `PlayerActionStrip`, `PollStatusTile`, `TeamFinanceButton`): the
   Team finance tile/strip counts requests the viewer still owes on (`Owed.myOpenRequests`,
   new, additive, from `/api/finance/owed`); the Availability tile/strip shows how many
   things await the viewer's answer (the live poll + unanswered fixtures). Both clear when
-  paid / answered. The web Home has no such badge yet.
+  paid / answered. A leader's squad-wide "n open" stays an orange pill. On the web the
+  finance badge only shows with linked finance on (the credit Top Up tile keeps its dot).
 - **Phone My Team → Members** has the web's sub-tabs: Squad · Requests · Scout ·
   Watchlist (`mobile/src/components/watchlist.tsx`, new). Join-request links open
   `sub=requests`. Scout has the Transfer Market only (no Search screen on the phone).

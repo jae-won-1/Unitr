@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import AvailabilityPollForm, { DateOption } from "@/components/AvailabilityPollForm";
 import AvailabilityModal from "@/components/AvailabilityModal";
 import AvailabilityList, { useEventAvailability, useSquadAnswers } from "@/components/AvailabilityList";
+import CountBadge from "@/components/CountBadge";
 import BottomSheet from "@/components/BottomSheet";
 
 // The captain's whole availability loop, run from home without a redirect:
@@ -104,6 +105,8 @@ export default function PollStatusTile({ teamId, userId }: PollStatusTileProps) 
   const replied = responses.length;
   const waiting = Math.max(0, squadSize - replied);
   const iVoted = myAnswer !== null;
+  // The red count on the icon: what is waiting on the captain's OWN answer.
+  const answersDue = (request && !iVoted ? 1 : 0) + myEventsAwaiting;
 
   // The captain's own missing vote outranks the squad count in the badge: it's
   // the one number on this tile they can fix themselves, right now.
@@ -134,10 +137,11 @@ export default function PollStatusTile({ teamId, userId }: PollStatusTileProps) 
         className="w-full rounded-card px-4 py-3.5 text-left border bg-surface border-border shadow-card disabled:opacity-60"
       >
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-accent-2 text-white flex items-center justify-center flex-shrink-0">
+          <div className="relative w-10 h-10 rounded-full bg-accent-2 text-white flex items-center justify-center flex-shrink-0">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
               <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
             </svg>
+            <CountBadge count={answersDue} corner />
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-bold text-text-primary">Availability Poll</p>
