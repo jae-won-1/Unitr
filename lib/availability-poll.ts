@@ -111,14 +111,42 @@ export async function createAvailabilityPoll(
   // A co-captain opens polls too. The row is filed under the team's captain
   // so every squad member's "is there a poll for my team?" still matches,
   // whoever pressed Send.
+  const teamCaptainId = await actingCaptainId(captainId, teamId);
   const { error: insertError } = await supabase
     .from("availability_requests")
     .insert({
       team_id: teamId,
-      captain_id: await actingCaptainId(captainId, teamId),
+      captain_id: teamCaptainId,
       date_options,
     });
+  if (!insertError) await notifySquadOfPoll(teamId, teamCaptainId, captainId, date_options.length);
   return { error: insertError?.message ?? null };
+}
+
+// The bell, for everyone in the squad but whoever sent the poll: the captain
+// plus every approved member. Best-effort — a failed notification never fails
+// the poll, which is already live on Home for anyone who looks.
+async function notifySquadOfPoll(teamId: string, teamCaptainId: string, senderId: string, dates: number) {
+  try {
+    const { data: members } = await supabase
+      .from("team_members").select("player_id").eq("team_id", teamId).eq("status", "approved");
+    const ids = new Set<string>([teamCaptainId, ...((members ?? []) as { player_id: string }[]).map((m) => m.player_id)]);
+    ids.delete(senderId);
+    if (ids.size === 0) return;
+    const { data: team } = await supabase.from("teams").select("name").eq("id", teamId).maybeSingle();
+    const teamName = (team?.name as string | undefined) ?? "Your team";
+    await supabase.from("notifications").insert(
+      Array.from(ids).map((user_id) => ({
+        user_id,
+        type: "availability_poll",
+        title: `${teamName}: when can you play?`,
+        body: `Your captain proposed ${dates} date${dates === 1 ? "" : "s"}. Answer the poll on Home.`,
+        link: "/",
+      })),
+    );
+  } catch {
+    // Best-effort, as above.
+  }
 }
 
 /** Close a poll: the request and every answer on it (server-side, leader-checked). */

@@ -169,11 +169,13 @@ export type Owed = {
   isLeader: boolean;
   /** Leaders only: requests somebody still owes on. */
   openRequests: number;
+  /** Requests the viewer themselves still owes on — Home's red badge. */
+  myOpenRequests: number;
 };
 
 export const NOTHING_OWED: Owed = {
   feeDuePence: 0, feePaidPence: 0, feeOwedPence: 0,
-  duesOwedPence: 0, otherOwedPence: 0, isLeader: false, openRequests: 0,
+  duesOwedPence: 0, otherOwedPence: 0, isLeader: false, openRequests: 0, myOpenRequests: 0,
 };
 
 export const trackedBalanceNote =

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCallerId, isTeamLeader, forbidden, unauthorized } from "@/lib/api-auth";
-import { financeOff, loadSquad, sendFinanceMessages, UUID } from "@/lib/team-finance-server";
+import { financeOff, loadSquad, sendFinanceMessages, sendFinanceNotifications, UUID } from "@/lib/team-finance-server";
 import { MAX_REQUEST_PENCE, MIN_REQUEST_PENCE, pounds, type RequestKind } from "@/lib/team-finance";
 import { withOptionalColumn } from "@/lib/optional-column";
 
@@ -181,6 +181,8 @@ export async function POST(req: NextRequest) {
           receiverId: id,
           body: `The team's joining fee is now ${pounds(perMember)}. Pay what you still owe in Team finance.`,
         })));
+        await sendFinanceNotifications(callerId, recipients, "Joining fee raised",
+          `The team's joining fee is now ${pounds(perMember)}. Pay what you still owe in Team finance.`);
       }
       return NextResponse.json({ requestId: existing.id });
     }
@@ -233,6 +235,10 @@ export async function POST(req: NextRequest) {
     body: `New payment request: ${title} — ${pounds(shares.get(id)!)}`
       + `${dueDate ? `, due ${dueDate}` : ""}. Pay it in Team finance.`,
   })));
+  await sendFinanceNotifications(callerId, recipients,
+    kind === "joining_fee" ? "Joining fee to pay" : kind === "match_fee" ? "Match fee to pay" : "New payment request",
+    // A match fee's shares can differ by a penny, so it names no figure here.
+    `${title}${kind === "match_fee" ? "" : ` — ${pounds(perMember)} each`}${dueDate ? `, due ${dueDate}` : ""}. Pay it in Team finance.`);
 
   return NextResponse.json({ requestId: created.id });
 }

@@ -43,12 +43,14 @@ export async function GET(req: NextRequest) {
 
   const out: Owed = { ...NOTHING_OWED, isLeader };
   const open = new Set<string>();
+  const mine = new Set<string>();
   for (const r of rows) {
     const kind = kindById.get(r.request_id as string);
     if (!kind) continue;   // a cancelled request asks for nothing
     const owed = Math.max(0, (r.amount_pence as number) - (r.paid_pence as number));
     if (owed > 0) open.add(r.request_id as string);
     if (r.player_id !== callerId) continue;
+    if (owed > 0) mine.add(r.request_id as string);
     if (kind === "joining_fee") {
       out.feeDuePence += r.amount_pence as number;
       out.feePaidPence += r.paid_pence as number;
@@ -60,5 +62,6 @@ export async function GET(req: NextRequest) {
     }
   }
   out.openRequests = isLeader ? open.size : 0;
+  out.myOpenRequests = mine.size;
   return NextResponse.json(out);
 }
