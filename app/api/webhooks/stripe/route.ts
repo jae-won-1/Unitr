@@ -5,6 +5,7 @@ import { adminSupabase } from "@/lib/supabase-admin";
 import { applyRequestPayment } from "@/lib/team-finance-server";
 import { finalizeEventEntry } from "@/lib/event-entry-server";
 import { finalizeFriendly } from "@/lib/friendly-server";
+import { finalizeEventRinger } from "@/lib/ringer-server";
 
 // Stripe webhook — the ONLY place a card payment turns into team credit.
 //
@@ -115,6 +116,20 @@ export async function POST(req: NextRequest) {
         // venue's (or the posting team's) account — so on the Connect
         // endpoint. /api/challenges/accept records the match when the app
         // comes back; this is for the app that doesn't. Idempotent.
+        // A ringer paying into a team's account for an event spot — on the
+        // Connect endpoint. /api/ringer/join records it when the app comes
+        // back; this is for the app that doesn't. Idempotent.
+        if (pi.metadata?.type === "event_ringer") {
+          try {
+            const outcome = await finalizeEventRinger(pi, event.account ?? null);
+            console.log(`stripe-webhook: event ringer ${pi.id}: ${outcome.status}`);
+          } catch (err) {
+            console.error("stripe-webhook:", (err as Error).message);
+            return NextResponse.json({ error: "Could not record ringer" }, { status: 500 });
+          }
+          break;
+        }
+
         if (pi.metadata?.type === "friendly_accept") {
           try {
             const outcome = await finalizeFriendly(pi, event.account ?? null);

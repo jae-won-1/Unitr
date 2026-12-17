@@ -15,7 +15,32 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   user runs `supabase_card_and_credit_lockdown.sql`, or "Save this card" on the
   phone fails until it does. `/api/payment-intent-method` is now POST.
 
-## Latest — 2026-12-17, Claude Code: request form wipe, poll/payment bell, Home badges, phone Members sub-tabs
+## Latest — 2026-12-17 (evening), Claude Code: event ringers, admin stats/ratings/invites, card revenue
+
+On `mobile`, not pushed, no OTA. **Shared server code changed** — the phone
+needs it deployed (cherry-pick the shared commit onto `main`) and
+`supabase_event_ringers.sql` run before any of it works. Rules in CLAUDE.md
+(Event ringers; Admin).
+
+- Event ringers: `supabase_event_ringers.sql`, `lib/ringer-server.ts`,
+  `/api/ringer/request`, `/api/ringer/invite`, event branches in
+  `/api/ringer/create-intent` + `/join` + the Stripe webhook (`event_ringer`),
+  `lib/ringer-feed.ts` (`{ matches, events }` option — web unchanged),
+  `lib/calendar-entries.ts` (ringer's calendar), `lib/settle-payments.ts`
+  (squad only), `lib/launch-scope.ts` (`eventRingers`). Phone: captain panel
+  on the event page, Fill In shows event ringers (pays on the team's account).
+- Admin (phone): invite teams, ratings (folding), Record result sheet with
+  players/goals/assists/cards → `tournament_match_players`, read by
+  `lib/stats.ts`. Revenue now from `/api/admin/event-revenue` (card only).
+- Checked: web `tsc` (only the pre-existing ConnectOnboardingSheet module
+  errors in this folder), eslint on changed files, phone `tsc`, `expo lint`,
+  Android `expo export`, the fee-inverse arithmetic. **Nothing run against
+  Stripe or the database; no device test.**
+- Open: ringers aren't refunded on take-down/kick; web screens for event
+  ringers (Fill In, captain panel) not built; ringer requests' write policy
+  is now leader-only (the web's friendly panel already writes as a leader).
+
+## Earlier — 2026-12-17, Claude Code: request form wipe, poll/payment bell, Home badges, phone Members sub-tabs
 
 - **New payment request form wiped itself** (both apps). The form reset its fields in an
   effect keyed on `joiningFee`; Team finance reloads every 15s (and, on the phone, on

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
 import { adminSupabase } from "@/lib/supabase-admin";
 import { getCallerId, unauthorized } from "@/lib/api-auth";
+import { finalizeEventRinger, loadEventRingerRequest, teamPayeeAccount } from "@/lib/ringer-server";
 
 // Confirms a ringer into a match after their £5 card payment succeeded.
 //
@@ -20,6 +21,24 @@ export async function POST(req: NextRequest) {
     const { requestId, paymentIntentId, position } = await req.json();
     if (!requestId || !paymentIntentId) {
       return NextResponse.json({ error: "Missing requestId or paymentIntentId" }, { status: 400 });
+    }
+
+    // An event ringer's payment lives on the team's own account: find that
+    // account from the database (never the body) and finish there.
+    const eventRequest = await loadEventRingerRequest(requestId);
+    if (eventRequest) {
+      const stripeAccount = await teamPayeeAccount(eventRequest.team_id);
+      if (!stripeAccount) return NextResponse.json({ error: "The team's account can't be reached." }, { status: 409 });
+      const pi = await stripe.paymentIntents.retrieve(paymentIntentId, {}, { stripeAccount });
+      if (pi.status !== "succeeded" && pi.status !== "processing") {
+        return NextResponse.json({ error: "Payment hasn't completed." }, { status: 402 });
+      }
+      if (pi.metadata?.type !== "event_ringer" || pi.metadata?.requestId !== requestId || pi.metadata?.playerId !== playerId) {
+        return NextResponse.json({ error: "Payment doesn't match this ringer spot." }, { status: 400 });
+      }
+      const outcome = await finalizeEventRinger(pi, stripeAccount);
+      if (outcome.status === "refunded") return NextResponse.json({ error: outcome.message }, { status: 409 });
+      return NextResponse.json({ ok: true, alreadyJoined: outcome.status === "already" });
     }
 
     const intent = await stripe.paymentIntents.retrieve(paymentIntentId);

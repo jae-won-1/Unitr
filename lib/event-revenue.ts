@@ -1,24 +1,18 @@
 import { supabase } from "@/lib/supabase";
+import { authedPost } from "@/lib/authed-fetch";
 
 // ── What an event listing actually took ───────────────────────────────────
-// A tournament / league / hosted friendly (an `open_matches` row) is paid for
-// one team at a time: /api/tournaments/join debits the buy-in from the joining
-// team's credit and writes a single `booking_capture` row against the listing.
-// That ledger row — not the list price — is the truth, because an invitation
-// can carry a per-team discount which is applied server-side at join and is
-// never written back to the listing.
+// Every event entry is paid by team card (since 2 Dec), recorded as a `spend`
+// row in team_finance_entries against the listing — server-only, so the
+// figures come from /api/admin/event-revenue (staff only). That route counts
+// the buy-in under each charge, net of refunds (a take-down or a removed team
+// gets its card refunded), so a fully refunded team stops counting as paying.
 //
-// Where the money goes AFTER the debit depends on who hosts (venue transfer /
-// organiser-team reimbursement / kept by the platform when Uniter staff host),
-// but what came IN is this same sum in all three cases.
+// Entries paid from team credit before the switch are not counted (user,
+// 17 Dec): the figures are the new payment system's only.
 //
-// Cancelling the event puts the buy-ins back the same way — /api/events/take-down
-// writes a positive `buyin_refund` row against the same listing — so both types
-// are read here and netted. A team refunded in full stops counting as a paying
-// team; nothing about the cancelled event is left claiming to have taken money.
-//
-// `booking_capture` is also used for ordinary pitch captures, but those rows
-// carry a booking_id/match_id and no open_match_id, so they can't leak in.
+// The ledger, not the list price, is the truth: an invitation can carry a
+// per-team discount applied at entry and never written back to the listing.
 
 export type EventRef = { id: string; price_per_team_pence: number | null; max_teams: number | null };
 
@@ -37,62 +31,36 @@ export type EventRevenue = {
   estimated: boolean;
 };
 
-// Batched: one round of queries for a whole list of events, not one per row.
+// Batched: one round of requests for a whole list of events, not one per row.
 export async function loadEventRevenue(events: EventRef[]): Promise<Map<string, EventRevenue>> {
   const out = new Map<string, EventRevenue>();
   if (events.length === 0) return out;
   const ids = events.map((e) => e.id);
 
-  const [entries, ledger] = await Promise.all([
+  const [entries, paid] = await Promise.all([
     supabase.from("open_match_teams").select("open_match_id, team_id").in("open_match_id", ids)
       .then((r) => (r.error ? [] : (r.data ?? []) as { open_match_id: string; team_id: string }[])),
-    // 42703 here means open_match_id isn't on the ledger yet — the whole query
-    // fails, so fall back to counting entries at list price below.
-    supabase.from("team_credit_transactions").select("open_match_id, team_id, amount_pence, type").in("open_match_id", ids)
-      .then((r) => (r.error ? null : (r.data ?? []) as { open_match_id: string; team_id: string | null; amount_pence: number; type: string }[])),
+    authedPost("/api/admin/event-revenue", { ids })
+      .then(async (res) => (res.ok ? ((await res.json()).byEvent as Record<string, { collectedPence: number; payingTeams: number }>) : null))
+      .catch(() => null),
   ]);
 
   const entriesByEvent = new Map<string, number>();
   for (const e of entries) entriesByEvent.set(e.open_match_id, (entriesByEvent.get(e.open_match_id) ?? 0) + 1);
 
-  // Per team first, so a refund cancels out the capture it reverses rather
-  // than just shrinking a total while the team still counts as having paid.
-  const netByEvent = new Map<string, Map<string, number>>();
-  for (const c of ledger ?? []) {
-    if (c.type !== "booking_capture" && c.type !== "buyin_refund") continue;
-    const perTeam = netByEvent.get(c.open_match_id) ?? new Map<string, number>();
-    // Captures are negative on the team's ledger, refunds positive: negating
-    // leaves what the team is actually out of pocket for this event.
-    const key = c.team_id ?? "";
-    perTeam.set(key, (perTeam.get(key) ?? 0) - (c.amount_pence ?? 0));
-    netByEvent.set(c.open_match_id, perTeam);
-  }
-
-  const paidByEvent = new Map<string, { pence: number; teams: Set<string> }>();
-  for (const [eventId, perTeam] of netByEvent) {
-    const cur = { pence: 0, teams: new Set<string>() };
-    for (const [teamId, pence] of perTeam) {
-      if (pence <= 0) continue; // fully refunded — this team paid nothing in the end
-      cur.pence += pence;
-      if (teamId) cur.teams.add(teamId);
-    }
-    paidByEvent.set(eventId, cur);
-  }
-
   for (const ev of events) {
     const price = ev.price_per_team_pence ?? 0;
-    const entered = entriesByEvent.get(ev.id) ?? 0;
-    const paid = paidByEvent.get(ev.id);
-    const estimated = ledger === null;
-    const collectedPence = estimated ? entered * price : paid?.pence ?? 0;
-    const payingTeams = estimated ? entered : paid?.teams.size ?? 0;
+    const got = paid?.[ev.id];
+    const collectedPence = got?.collectedPence ?? 0;
+    const payingTeams = got?.payingTeams ?? 0;
     out.set(ev.id, {
       collectedPence,
       payingTeams,
-      entries: entered,
-      discountsPence: estimated ? 0 : Math.max(0, payingTeams * price - collectedPence),
+      entries: entriesByEvent.get(ev.id) ?? 0,
+      discountsPence: Math.max(0, payingTeams * price - collectedPence),
       potentialPence: price * (ev.max_teams ?? 0),
-      estimated,
+      // Only when the figures couldn't be read at all.
+      estimated: false,
     });
   }
   return out;

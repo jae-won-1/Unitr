@@ -121,8 +121,10 @@ export function fixtureAction(entry: CalendarEntry, isCaptain: boolean): Fixture
         : { href: `/my-team/match/${entry.matchId}`, label: "View match details", primary: false };
     case "ringer":
       // A guest reads the fixture they bought into; they never manage it.
-      return entry.matchId
-        ? { href: `/my-team/match/${entry.matchId}`, label: "View match details", primary: false }
+      if (entry.matchId) return { href: `/my-team/match/${entry.matchId}`, label: "View match details", primary: false };
+      // A ringer in an event: its page, with the schedule and table.
+      return entry.key.startsWith("ringer-event:")
+        ? { href: `/play/tournament/${entry.id}`, label: "View event", primary: false }
         : null;
     case "tournament":
       // Drawing up fixtures and appointing referees is the organiser's job. A
@@ -297,9 +299,20 @@ async function loadMyPosts(captainId: string): Promise<CalendarEntry[]> {
 // doesn't exist fails the whole query, so a missing migration yields no ringer
 // rows rather than an empty Calendar.
 async function loadRingerGames(userId: string): Promise<CalendarEntry[]> {
-  const { data: signups, error } = await supabase.from("ringer_signups")
-    .select("id, match_id, team_id, position, amount_pence").eq("player_id", userId);
-  if (error || !signups || signups.length === 0) return [];
+  type Signup = { id: string; match_id: string | null; team_id: string; position: string | null; amount_pence: number | null; open_match_id?: string | null };
+  // open_match_id (a ringer in a team's event entry) arrives with
+  // supabase_event_ringers.sql; without it, friendlies only.
+  let res = await supabase.from("ringer_signups")
+    .select("id, match_id, team_id, position, amount_pence, open_match_id").eq("player_id", userId);
+  if (res.error) {
+    res = await supabase.from("ringer_signups")
+      .select("id, match_id, team_id, position, amount_pence").eq("player_id", userId) as typeof res;
+  }
+  const { data: allSignups, error } = res as unknown as { data: Signup[] | null; error: unknown };
+  if (error || !allSignups || allSignups.length === 0) return [];
+  const eventOut = await loadEventRingerGames(allSignups.filter((s) => s.open_match_id) as (Signup & { open_match_id: string })[]);
+  const signups = allSignups.filter((s) => s.match_id) as (Signup & { match_id: string })[];
+  if (signups.length === 0) return eventOut;
 
   const { data: matches } = await supabase.from("matches")
     .select("id, posting_team_id, challenging_team_id, match_date, match_time, confirmed_pitch, result_verified")
@@ -345,6 +358,45 @@ async function loadRingerGames(userId: string): Promise<CalendarEntry[]> {
       resultVerified: Boolean(m.result_verified),
       result: results.get(resultKey(s.match_id, s.team_id)) ?? null,
       ...base(m.match_date, m.match_time),
+    });
+  }
+  return [...out, ...eventOut];
+}
+
+// A ringer in a team's entry in an event: one entry for the event, opening
+// its page (fixtureAction). No availability buttons — joining was the answer.
+async function loadEventRingerGames(
+  signups: { id: string; team_id: string; position: string | null; amount_pence: number | null; open_match_id: string }[],
+): Promise<CalendarEntry[]> {
+  if (signups.length === 0) return [];
+  const [{ data: events }, { data: teams }] = await Promise.all([
+    supabase.from("open_matches").select("id, title, match_date, start_time, pitch_name, venue_address, status")
+      .in("id", [...new Set(signups.map((s) => s.open_match_id))]),
+    supabase.from("teams").select("id, name").in("id", [...new Set(signups.map((s) => s.team_id))]),
+  ]);
+  const eventById = new Map((events ?? []).map((e) => [e.id as string, e]));
+  const teamName = new Map((teams ?? []).map((t) => [t.id as string, t.name as string]));
+  const out: CalendarEntry[] = [];
+  for (const s of signups) {
+    const e = eventById.get(s.open_match_id);
+    if (!e || e.status === "cancelled") continue;
+    out.push({
+      key: `ringer-event:${s.id}`,
+      kind: "ringer",
+      id: s.open_match_id,
+      title: e.title as string,
+      subtitle: `Ringer for ${teamName.get(s.team_id) ?? "a team"}`,
+      pitch: (e.pitch_name as string) ?? "TBC",
+      address: (e.venue_address as string | null) ?? null,
+      pricePence: s.amount_pence ?? null,
+      badge: (s.amount_pence ?? 0) > 0 ? "Paid ✓" : "In ✓",
+      matchId: null,
+      openMatchId: null,
+      postId: null,
+      hosting: false,
+      resultVerified: false,
+      result: null,
+      ...base(e.match_date as string, e.start_time as string),
     });
   }
   return out;
