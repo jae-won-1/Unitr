@@ -14,7 +14,26 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   The phone keeps one Members list with join requests on top; Scout and
   Watchlist have no phone screen (the Transfer Market is its own screen).
 
-## Latest — 2026-12-14, Claude Code: pushed, deployed, OTA cb85261e
+## Latest — 2026-12-17, Claude Code: admin hub on the phone (`mobile`)
+
+User: the phone's v1 stays "Uniter hosts events, teams enter"; a Uniter admin
+should get only an admin hub on the phone. Done on `mobile`, not pushed, no OTA.
+
+- Gate (`mobile/src/app/_layout.tsx`): `role === 'admin'` → `/admin`; only
+  `/admin/*` and `/tournament/[id]` reachable. Non-admins are sent off `/admin`.
+- `mobile/src/app/admin/` — Hub (hosted events + takings, Sign out, link to web
+  Finance), Host an event (same insert + `announceNewGames` as `/admin/create`),
+  Posts (moderation via `takeDownPost`). Frame: `components/admin-shell.tsx`.
+- `components/admin-event-tools.tsx` on the event page: takings, generate /
+  clear schedule with referees, results, remove a team, take down.
+- Phone `TimePicker` gained the web's opt-in `minuteStep` (minute row).
+- Checked: phone `tsc`, `expo lint`, Android `expo export`. **Not run on a
+  device or signed in as an admin**; no event created, scheduled or taken down.
+- Pre-existing, web too: hub "revenue" reads the credit ledger only, so entries
+  paid by team card (every entry since 2 Dec) count as £0. Card entries are in
+  `team_finance_entries` (server-only), so the fix needs a server route.
+
+## Earlier — 2026-12-14, Claude Code: pushed, deployed, OTA cb85261e
 
 `main` a844223 pushed (live site serves `/api/availability/alerts`, checked: 401 unsigned).
 `mobile` 965d69a pushed — the phone port of both features (feed fit block, Post a Match

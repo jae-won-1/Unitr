@@ -2,8 +2,9 @@
 // Same look (a field with an icon that opens a month grid or a clock dial),
 // same values (ISO "2026-10-04" and "19:00"), same convention: WHOLE HOURS
 // only. Pitch slots, poll dates and venue opening rules are all whole hours,
-// and every caller relies on never being handed ":37". (The web's opt-in
-// minuteStep isn't needed by anything ported yet.)
+// and every caller relies on never being handed ":37". The web's opt-in
+// `minuteStep` is here too (Host an event, where a booked block can start at
+// :30): it adds a row of minutes under the dial. Off by default.
 //
 // Both open centred over a scrim, as on the web, rather than under the field —
 // anchored to the field they run off the side of the screen.
@@ -145,24 +146,31 @@ export function TimePicker({
   onChange,
   selectedDate,
   label = 'Kick-off hour',
+  minuteStep,
 }: {
   value: string;
   onChange: (t: string) => void;
   selectedDate?: string;
   label?: string;
+  /** Offer minutes in this step as well (5 is the only value used). Omit for whole hours. */
+  minuteStep?: number;
 }) {
   const theme = useTheme();
   const styles = makeStyles(theme);
   const [open, setOpen] = useState(false);
 
   const parse = (v: string) => {
-    if (!v) return { hour: 9, ampm: 'AM' as const };
-    const h = Number(v.split(':')[0]);
-    return { hour: h === 0 ? 12 : h > 12 ? h - 12 : h, ampm: (h >= 12 ? 'PM' : 'AM') as 'AM' | 'PM' };
+    if (!v) return { hour: 9, minute: 0, ampm: 'AM' as const };
+    const [h, m] = v.split(':').map(Number);
+    return { hour: h === 0 ? 12 : h > 12 ? h - 12 : h, minute: m || 0, ampm: (h >= 12 ? 'PM' : 'AM') as 'AM' | 'PM' };
   };
   const initial = parse(value);
   const [hour, setHour] = useState(initial.hour);
+  const [minute, setMinute] = useState(minuteStep ? initial.minute : 0);
   const [ampm, setAmpm] = useState<'AM' | 'PM'>(initial.ampm);
+  const minutes = minuteStep ? Array.from({ length: Math.floor(60 / minuteStep) }, (_, i) => i * minuteStep) : [];
+  const hhmm = (h: number, a: 'AM' | 'PM', m: number) =>
+    `${String(to24(h, a)).padStart(2, '0')}:${String(minuteStep ? m : 0).padStart(2, '0')}`;
 
   const to24 = (h: number, a: 'AM' | 'PM') => (a === 'AM' ? (h === 12 ? 0 : h) : h === 12 ? 12 : h + 12);
   // Hours already gone today aren't offered — the whole current hour included,
@@ -172,7 +180,11 @@ export function TimePicker({
 
   const emit = (h: number, a: 'AM' | 'PM') => {
     if (isPast(h, a)) return;
-    onChange(`${String(to24(h, a)).padStart(2, '0')}:00`);
+    onChange(hhmm(h, a, minute));
+  };
+  const selectMinute = (m: number) => {
+    setMinute(m);
+    if (!isPast(hour, ampm)) onChange(hhmm(hour, ampm, m));
   };
 
   const selectHour = (h: number) => {
@@ -189,7 +201,8 @@ export function TimePicker({
     emit(hour, a);
   };
 
-  const display = value ? `${parse(value).hour}:00 ${parse(value).ampm}` : 'Select time';
+  const shown = parse(value);
+  const display = value ? `${shown.hour}:${String(shown.minute).padStart(2, '0')} ${shown.ampm}` : 'Select time';
 
   const SIZE = 216;
   const C = SIZE / 2;
@@ -266,6 +279,15 @@ export function TimePicker({
             </Pressable>
           ))}
         </View>
+        {minuteStep ? (
+          <View style={styles.minuteGrid}>
+            {minutes.map((m) => (
+              <Pressable key={m} onPress={() => selectMinute(m)} style={[styles.minute, minute === m && { backgroundColor: theme.accentInk }]}>
+                <Text style={[styles.minuteText, minute === m && { color: '#fff' }]}>:{String(m).padStart(2, '0')}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
         <Pressable
           // Done confirms what the dial shows: an empty field opens on 9 AM,
           // highlighted as if chosen, so Done has to choose it (as on the web).
@@ -320,6 +342,9 @@ const makeStyles = (theme: Theme) =>
     ampmRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
     ampm: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: radius.btn, backgroundColor: theme.surface2 },
     ampmText: { color: theme.textSecondary, fontFamily: fonts.bold, fontSize: 14 },
+    minuteGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10, justifyContent: 'center' },
+    minute: { width: 40, alignItems: 'center', paddingVertical: 7, borderRadius: 8, backgroundColor: theme.surface2 },
+    minuteText: { color: theme.textSecondary, fontFamily: fonts.semibold, fontSize: 12 },
     done: { marginTop: 10, alignItems: 'center', paddingVertical: 10, borderRadius: radius.btn, borderWidth: 1, borderColor: theme.border },
     doneText: { color: theme.accentInk, fontFamily: fonts.bold, fontSize: 14 },
   });

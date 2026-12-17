@@ -578,6 +578,15 @@ no bottom nav here, so `.h-venue-pane` is exactly the viewport.
 `/admin` is the hub of every event this admin hosts, `/admin/create` posts one, and
 `/admin/posts` moderates the teams' match posts (take-down via `/api/posts/take-down`).
 
+**On the phone a staff account gets the admin hub and nothing else** (user, 17 Dec): the
+root layout's Gate keeps `role === 'admin'` on `/admin` (Hub · Host an event · Posts,
+`mobile/src/app/admin/`) and an event's page, `/tournament/[id]`, where
+`mobile/src/components/admin-event-tools.tsx` adds the organiser tools for Uniter's own
+events — takings, schedule (match length + break, previewed), results, remove a team, take
+down — with the web page's writes and routes. No tabs, Home, Calendar or Profile; Sign out
+is on the Hub. Left on the web: Finance, adding one fixture by hand, re-rolling a referee,
+player ratings and invitations.
+
 `/admin/create` uses the app's own `DatePicker` / `TimePicker` for the date and the
 block's start and end, not the browser's native `date`/`time` inputs — staff post these
 from a phone like everyone else, and the native controls read differently on every

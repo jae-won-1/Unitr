@@ -86,7 +86,15 @@ function Gate({ children }: { children: React.ReactNode }) {
       if (!onVenue) router.replace('/venue');
       return;
     }
-    if (onSignIn || onVenue) router.replace('/');
+    // Uniter staff get the admin hub and nothing player-shaped (user, 17 Dec):
+    // the phone's v1 is Uniter hosting events, and staff have no team to play
+    // in. The one screen outside /admin they may open is an event's own page,
+    // where its organiser tools live (as on the web).
+    if (role === 'admin') {
+      if (top !== 'admin' && top !== 'tournament') router.replace('/admin');
+      return;
+    }
+    if (onSignIn || onVenue || top === 'admin') router.replace('/');
   }, [waiting, session, role, profileMissing, segments, router]);
 
   if (waiting) {

@@ -1,9 +1,7 @@
-// A tournament, read-only — the player's half of app/play/tournament/[id].
-//
-// The web page is also the organiser's workshop (drawing up the schedule,
-// appointing referees, entering scores, rating players, taking the event down,
-// removing a team). None of that is here: organisers run events from the web,
-// and the migration plan keeps admin tools off v1 of the app. What a player or
+// A tournament — the player's half of app/play/tournament/[id], plus the
+// organiser tools for Uniter staff on Uniter's own events
+// (~/components/admin-event-tools: schedule, scores, remove a team, take it
+// down). A team's or a venue's event is still organised on the web. What a player or
 // captain needs is: what and when, who's in, the day's games with scores and
 // referees, and the table — plus Enter for a captain whose team isn't in yet.
 //
@@ -18,6 +16,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { useAuth } from '@/contexts/AuthContext';
+import { useRole } from '@/contexts/RoleContext';
 import { supabase } from '@/lib/supabase';
 import { withOptionalColumn } from '@/lib/optional-column';
 import { computeStandings } from '@/lib/standings';
@@ -31,6 +30,7 @@ import { fonts, radius, cardShadow } from '~/theme';
 import { useTheme } from '~/use-theme';
 import { EnterTournamentSheet } from '~/components/enter-tournament-sheet';
 import { goBack } from '~/go-back';
+import { AdminEventTools } from '~/components/admin-event-tools';
 
 type Event = {
   id: string;
@@ -87,6 +87,7 @@ export default function TournamentPage() {
   const styles = makeStyles(theme);
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
+  const { role } = useRole();
 
   const [event, setEvent] = useState<Event | null | undefined>(undefined);
   const [downReason, setDownReason] = useState<string | null>(null);
@@ -235,7 +236,7 @@ export default function TournamentPage() {
           tintColor={theme.textSecondary}
         />
       }>
-      <Pressable onPress={() => goBack()} style={styles.back} hitSlop={10}>
+      <Pressable onPress={() => goBack(role === 'admin' ? '/admin' : '/')} style={styles.back} hitSlop={10}>
         <Ionicons name="chevron-back" size={22} color={theme.textPrimary} />
         <Text style={styles.backText}>Back</Text>
       </Pressable>
@@ -365,6 +366,17 @@ export default function TournamentPage() {
             ))}
           </View>
         </>
+      )}
+
+      {/* Uniter staff on one of Uniter's own events. */}
+      {role === 'admin' && !!event.organiser_admin_id && (
+        <AdminEventTools
+          event={event}
+          teams={teams}
+          fixtures={fixtures}
+          isHost={!!user && event.organiser_admin_id === user.id}
+          onChanged={load}
+        />
       )}
 
       {entering && myTeamId && user && (
