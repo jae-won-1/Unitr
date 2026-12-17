@@ -8,19 +8,21 @@ import { useEventAvailability } from "@/components/AvailabilityList";
 import { fmtFee, useJoiningFee } from "@/lib/joining-fee";
 import { LINKED_FINANCE } from "@/lib/finance-mode";
 import { useOwed } from "@/lib/use-owed";
+import CountBadge from "@/components/CountBadge";
 
 // The money tile once the app is on linked finance (docs/PAYMENT_PIVOT.md):
 // there is no credit to top up, so it says what the player owes in payment
 // requests and takes them to Team Finance, where each one has its own Pay
 // button. Same footprint as the Top Up tile it stands in for.
 function FinanceTile({ teamId }: { teamId: string | null }) {
-  const { feeOwedPence, duesOwedPence, otherOwedPence, loading } = useOwed(teamId);
+  const { feeOwedPence, duesOwedPence, otherOwedPence, myOpenRequests, loading } = useOwed(teamId);
   const owed = feeOwedPence + duesOwedPence + otherOwedPence;
   // The joining fee and match fees are what stop a vote (lib/availability-gate.ts).
   const blocking = feeOwedPence + duesOwedPence > 0;
   const body = (
     <>
-      {owed > 0 && <span className="absolute top-3 right-3 w-2 h-2 rounded-full bg-danger" />}
+      {/* The red count: requests this player still owes on. */}
+      {myOpenRequests > 0 && <span className="absolute top-3 right-3"><CountBadge count={myOpenRequests} /></span>}
       <div className={`w-9 h-9 rounded-full flex items-center justify-center mb-2 ${owed > 0 ? "bg-red-500/20" : "bg-accent/10 border border-accent/30"}`}>
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={owed > 0 ? "#F87171" : "#0E7A3C"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 11h20M6 16h4"/>
@@ -66,7 +68,9 @@ export default function PlayerActionStrip({ teamId, userId }: { teamId: string |
   }, [teamId]);
 
   const hasSomething = !!request || events.length > 0;
-  const needsAnswer = (!!request && myAnswer === null) || awaiting > 0;
+  // The red count: the poll if unanswered, plus each game awaiting a reply.
+  const answersDue = (request && myAnswer === null ? 1 : 0) + awaiting;
+  const needsAnswer = answersDue > 0;
 
   return (
     <>
@@ -82,7 +86,7 @@ export default function PlayerActionStrip({ teamId, userId }: { teamId: string |
               : "bg-surface-2 border-border"
           } ${!hasSomething ? "opacity-60 cursor-default" : ""}`}
         >
-          {needsAnswer && <span className="absolute top-3 right-3 w-2 h-2 rounded-full bg-danger" />}
+          {needsAnswer && <span className="absolute top-3 right-3"><CountBadge count={answersDue} /></span>}
           <div className={`w-9 h-9 rounded-full flex items-center justify-center mb-2 ${needsAnswer ? "bg-orange-500/20" : "bg-accent/10 border border-accent/30"}`}>
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={needsAnswer ? "#FB923C" : "#0E7A3C"} strokeWidth="2" strokeLinecap="round">
               <rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>
