@@ -49,11 +49,14 @@ export default function PrivacyPage() {
         only when you pick one to attach.
       </p>
       <p>
-        <strong>Your location.</strong> On the website&rsquo;s maps you can press &ldquo;Use my
-        location&rdquo; to find games and pitches near you. Your browser asks your permission
-        first. The location stays in your browser for that visit, to centre the map and measure
-        distances. We never send it to our servers and never store it. Typing a postcode or area
-        instead sends that text to Google to find it on the map.
+        <strong>Your location.</strong> On the maps, on the website and in the phone app, you can
+        press &ldquo;Use my location&rdquo; to find games and pitches near you. Your browser or
+        phone asks your permission first, and the phone app asks only for your approximate
+        location. The location stays on your device for that visit, to centre the map and
+        measure distances. We never send it to our servers and never store it. Typing a postcode
+        or area instead sends that text to Google to find it on the map — directly from the
+        website, and through our server from the phone app, which passes it on without keeping
+        it.
       </p>
 
       <H2>Why we use it</H2>
@@ -76,7 +79,8 @@ export default function PrivacyPage() {
         <><strong>Vercel</strong> — hosts the website and the servers the apps talk to.</>,
         <><strong>Expo</strong> — delivers updates to the mobile app.</>,
         <><strong>Google</strong> — only if you choose to sign in with Google.</>,
-        <><strong>Google Maps</strong> — the website&rsquo;s maps of games and pitches. When a
+        <><strong>Google Maps</strong> — the maps of games and pitches, on the website and in
+          the phone app, and finding addresses on them. When a
           map loads, Google receives your IP address and the area the map shows, plus any postcode
           or area you search for. Pressing Directions opens Google Maps itself, under
           Google&rsquo;s own privacy policy.</>,

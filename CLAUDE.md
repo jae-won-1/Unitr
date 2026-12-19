@@ -330,7 +330,8 @@ venue redirect. Who runs Uniter, the address, contact email and minimum age live
 (`PRIVACY_URL` / `TERMS_URL`) rather than holding a copy. Linked under the sign-up buttons
 (`SignUpAgreement`) and at the foot of Profile on both apps. **The privacy policy lists what
 the code collects and every service data goes to** — Supabase, Stripe, Vercel, Expo, Google
-sign-in, OpenStreetMap tiles; no analytics, ads, location or push. Adding any of those means
+sign-in, Google Maps (both apps' maps; a device location chosen there stays on the device,
+the phone's is approximate only); no analytics, ads or push. Adding any of those means
 updating it, and the Play data-safety form. The terms' team-credit section must agree with
 `TEAM_CREDIT_NON_REFUNDABLE` and `TEAM_CREDIT_CAP_PENCE` (`lib/team-credit-terms.ts`).
 
@@ -498,6 +499,52 @@ price for its length, and carrying proof only the server can write — a Stripe 
 `booking_capture` ledger debit. A venue's own manual booking, or one on a pitch the booker
 registered themselves, has neither. Secured posts are written only by `/api/book/pitch` and
 `/api/book/post`; the lock-down refuses one from a browser.
+
+### Maps
+
+Google Maps, switched on by `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` (+ a Map ID). Setup and the
+Cloud side are in `docs/GOOGLE_MAPS.md`. Without the key every map shows a "not switched on"
+panel and the lists carry on. Three map screens and one link:
+
+- **Home → Find Matches → List | Map** (`?view=map`, `components/GameMapView.tsx`): the
+  same matches and events the feed is filtered to (type, men's/women's, date). A tap opens
+  that game's own feed card, action included, with distance and Directions. Below it is
+  every game, nearest first. Fill In stays a list.
+- **Book a Pitch** (`BookPitchPanel`) and **Find a Pitch** (`/pitches`, also Post a Match's
+  ranked picker): `components/PitchMap.tsx`. Lists sort nearest first once a location is set.
+- **Directions** (`components/maps/DirectionsLink.tsx`) on every pitch card, map card and
+  the Calendar's `FixtureDetailSheet` for an upcoming fixture. It is Google's
+  `maps/dir/?api=1` URL, which opens the Maps app on a phone and needs no key.
+
+The pieces: `lib/maps.ts` (pure: distance in miles, `directionsUrl`, `coordsOf`, shared
+with the phone), `lib/google-maps.ts` (the only loader of the Maps JS API, and the
+session-cached geocoder), `lib/map-origin.ts` (the location searched from — the device, or a
+typed postcode — one per browser tab, in sessionStorage), `lib/use-place-coords.ts`,
+`lib/game-locations.ts` (where a game is: a post at its **first** pitch option, an event at
+its pitch or typed `venue_address`), and `components/maps/` (`GoogleMap`, `LocationBar`).
+Pins are drawn by `GoogleMap`. What a tap opens is drawn as an ordinary app card under the
+map, not a Google popup.
+
+**Positions are never written back.** A pitch with `lat`/`lng` uses them. One without
+(everything registered since the seed) is geocoded from its address in the browser and
+cached for the session, because Google's terms forbid storing geocoding results. **The device
+location never reaches the server** — the privacy policy says so; keep it true.
+
+**On the phone** (`mobile/`): **Directions** (`components/directions-button.tsx`, the same
+`directionsUrl`) on the feed's event and match cards, the event page and the Calendar fixture
+sheet — JS only, from OTA `64e04937` on 0.2.0. **The map** needs app version **0.3.0**
+(`react-native-maps` + `expo-location`, native): Home's feed gets the same **List | Map**
+switch (`components/game-map.tsx`, state not in a URL), with `location-bar.tsx` and
+`src/map-origin.ts` (memory only, for the app session). Google Maps on Android needs
+`GOOGLE_MAPS_ANDROID_API_KEY` at **build** time (EAS env); a build without it shows a panel
+instead of the map, because Google's SDK crashes the app on a missing key
+(`extra.mapsAndroid`). iOS shows Apple Maps unless `GOOGLE_MAPS_IOS_API_KEY` is set.
+Location is **approximate only** (`ACCESS_FINE_LOCATION` blocked) and asked for only on
+"Use my location". Addresses are looked up on the server, not on the phone — Android's
+geocoder refuses without the location permission — through **`/api/geocode`**
+(`lib/geocode.ts` is the client): signed-in callers, 40 calls / 10 min, Google's Geocoding
+API with `GOOGLE_MAPS_SERVER_API_KEY` (server-only), answers cached in memory for a day and
+never stored; 503 without the key. Setup: `docs/GOOGLE_MAPS.md` → The phone app.
 
 ### Messages / Profile
 

@@ -29,3 +29,17 @@ export async function paymentRateLimit(callerId: string, bucket = "payments"): P
     { status: 429 },
   );
 }
+
+/** The same counter for a non-payment route: `max` calls per `windowSeconds`
+ *  per person, with the route's own refusal. Degrades open, like the above. */
+export async function routeRateLimit(
+  callerId: string, bucket: string, max: number, windowSeconds: number, message: string,
+): Promise<NextResponse | null> {
+  const { data, error } = await adminSupabase.rpc("hit_rate_limit", {
+    p_key: `${bucket}:${callerId}`,
+    p_window_seconds: windowSeconds,
+    p_max: max,
+  });
+  if (error || data !== false) return null;
+  return NextResponse.json({ error: message }, { status: 429 });
+}

@@ -10,7 +10,25 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   nothing to port unless the phone grows venue screens. Adds `lib/venue-pitches.ts`
   (shape-stable, new).
 
-## Latest — 2026-12-17 (late), Claude Code: ringers refunded on take-down
+## Latest — 2026-12-19, Claude Code: the map on the phone (`mobile`)
+
+Two steps. **Directions** (pill on match/event cards, block in the Calendar sheet, on an
+event's page) shipped to 0.2.0 by OTA `64e04937`. **The map** is app version **0.3.0**
+(native: `react-native-maps` 1.27.2, `expo-location`): Home → Matches/Tournaments → List |
+Map (`game-map.tsx`), Use my location / postcode (`location-bar.tsx`, `map-origin.ts`,
+approximate location only — fine location is in `blockedPermissions`). Addresses are
+geocoded by the new `/api/geocode` (signed in, rate limited, `GOOGLE_MAPS_SERVER_API_KEY`,
+24h in-memory cache, nothing stored) via `lib/geocode.ts`, because expo-location's Android
+geocoder needs the location permission. The Android map turns on only when the build had
+`GOOGLE_MAPS_ANDROID_API_KEY` (`extra.mapsAndroid`) — Google's SDK crashes without one;
+otherwise a "not switched on" panel and the lists carry on. iOS uses Apple Maps unless an
+iOS key is given. Setup in `docs/GOOGLE_MAPS.md` → The phone app. Privacy policy updated
+(19 Dec). Checked: `tsc` + lint both apps, `expo export`, `expo config` manifest with a
+dummy key. **Not run on a device**, and `/api/geocode` not run against Google. To do (user):
+Android key as an EAS env var, server key in Vercel, EAS build 0.3.0, Play data-safety
+form (approximate location).
+
+## Earlier — 2026-12-17 (late), Claude Code: ringers refunded on take-down
 
 `refundEventRingers` (`lib/ringer-server.ts`) runs in `/api/events/take-down`: each paid
 event ringer refunded on the team's Stripe account, a negative `ringer` finance row,

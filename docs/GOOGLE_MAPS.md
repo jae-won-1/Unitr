@@ -67,3 +67,54 @@ load Google Maps", open the browser console. Google names the problem there
   permanently. Wrong pins come from vague addresses: fix the address.
 - A match post is pinned at its first pitch option. An event is pinned at its
   pitch, or at its typed `venue_address`.
+
+## The phone app (from version 0.3.0)
+
+The phone's map (Home → List | Map) is Google Maps on Android, through
+`react-native-maps`, and needs two more keys. The Directions buttons need none.
+They shipped by OTA to 0.2.0.
+
+### Android key (the map itself)
+
+1. **APIs & Services → Library**: enable **Maps SDK for Android**.
+2. **Create credentials → API key**, then edit it:
+   - **Application restrictions → Android apps → Add**: package name
+     `com.uniter.app`, plus the **SHA-1** of the signing certificate. Get the
+     SHA-1 with `npx eas-cli credentials` (Android → production → Keystore).
+     Add the Play app signing SHA-1 as well (Play Console → Test and release →
+     App integrity) once the app is on Play, since Play re-signs it.
+   - **API restrictions**: Maps SDK for Android only.
+3. Give it to EAS builds (run in `mobile/`):
+   `npx eas-cli env:create --name GOOGLE_MAPS_ANDROID_API_KEY --value <key> --environment production --environment preview --visibility sensitive`
+
+The key is built into the app, so a build made without it has no map. It shows
+"The map isn't switched on in this version" rather than crashing, because
+Google's Android SDK crashes the app on a missing key. iOS shows Apple Maps
+until an iOS key (`GOOGLE_MAPS_IOS_API_KEY`, Maps SDK for iOS, restricted to
+the bundle id `com.uniter.app`) is added.
+
+### Server key (addresses → positions)
+
+Uniter's own events have only a typed address, and Android looks addresses up
+only after the person grants location. So the phone asks `/api/geocode`, which
+calls Google's Geocoding API with a key that stays on the server:
+
+1. **Create credentials → API key**, **API restrictions**: Geocoding API only.
+   Leave **Application restrictions** at None: Vercel's servers have no fixed
+   address to restrict to. The key never leaves the server.
+2. In Vercel (Production and Preview): `GOOGLE_MAPS_SERVER_API_KEY=<key>`,
+   then redeploy.
+
+Without it the route answers 503. Pitches with stored coordinates still show,
+events with only an address are counted as "not on the map", and typing a
+postcode on the phone finds nothing. Answers are cached in the server's memory
+for a day, never stored. The route needs a signed-in caller and allows 40
+calls per person per 10 minutes.
+
+### Location
+
+The phone asks for **approximate** location only (`ACCESS_FINE_LOCATION` is
+blocked in `app.config.js`), and only when "Use my location" is pressed. It
+stays on the phone. For the Play **data-safety** form, declare *Approximate
+location*: collected, not shared, optional, processed ephemerally, for app
+functionality. The Google Maps SDK sees the area shown, as on the website.
