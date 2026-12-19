@@ -67,6 +67,7 @@ import { defaultGenderFilter, useViewerGender } from '@/lib/viewer-gender';
 import { GenderBadge, GenderFilterChips } from '~/components/gender-controls';
 import { isOn } from '@/lib/launch-scope';
 import { DirectionsButton } from '~/components/directions-button';
+import { FeedViewSwitch, GameMap } from '~/components/game-map';
 
 type Tab = 'all' | 'matches' | 'tournaments' | 'ringer';
 
@@ -107,6 +108,9 @@ export function GameFeed({
   const styles = makeStyles(theme);
 
   const [tab, setTab] = useState<Tab>('all');
+  // List or map of the same games (~/components/game-map), as on the web.
+  const [view, setView] = useState<'list' | 'map'>('list');
+  const onMap = view === 'map';
   const [menuOpen, setMenuOpen] = useState(false);
   // Shared across every category so narrowing the type keeps the day you're
   // looking at, as on the web.
@@ -335,13 +339,17 @@ export function GameFeed({
 
   return (
     <View style={styles.wrap}>
-      {/* Game-type dropdown, the same control the web feed uses. */}
-      {!SINGLE_GAME_TYPE && (
-        <Pressable onPress={() => setMenuOpen(true)} style={styles.typeTrigger}>
-          <Text style={styles.typeTriggerText}>{current.label}</Text>
-          <Ionicons name="chevron-down" size={14} color={theme.textPrimary} />
-        </Pressable>
-      )}
+      <View style={styles.feedTop}>
+        {/* Game-type dropdown, the same control the web feed uses. */}
+        {!SINGLE_GAME_TYPE && (
+          <Pressable onPress={() => setMenuOpen(true)} style={styles.typeTrigger}>
+            <Text style={styles.typeTriggerText}>{current.label}</Text>
+            <Ionicons name="chevron-down" size={14} color={theme.textPrimary} />
+          </Pressable>
+        )}
+        <View style={{ flex: 1 }} />
+        <FeedViewSwitch value={view} onChange={setView} />
+      </View>
 
       <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
         <Pressable style={styles.scrim} onPress={() => setMenuOpen(false)}>
@@ -395,7 +403,19 @@ export function GameFeed({
 
       {/* Games near the squad's poll dates, best first and of any type —
           "does a game that suits us already exist?" before posting one. */}
-      {!loading && fits.length > 0 && (
+      {/* Map view: the same filtered matches and events, pinned where they're
+          played. Fill In stays a list below it. */}
+      {onMap && (showMatches || showTournaments) && (
+        <GameMap
+          posts={showMatches ? visiblePosts : []}
+          tournaments={showTournaments ? visibleTournaments : []}
+          renderPost={(p) => renderPost(p, fits.find((f) => f.kind === 'post' && f.post.id === p.id)?.fit ?? null)}
+          renderEvent={(t) => renderEvent(t, fits.find((f) => f.kind === 'event' && f.t.id === t.id)?.fit ?? null)}
+          loading={loading}
+        />
+      )}
+
+      {!onMap && !loading && fits.length > 0 && (
         <View>
           <Text style={styles.sectionLabel}>FITS YOUR AVAILABILITY</Text>
           <Text style={styles.sectionHint}>
@@ -405,9 +425,9 @@ export function GameFeed({
           </Text>
         </View>
       )}
-      {!loading && fits.map((f) => (f.kind === 'post' ? renderPost(f.post, f.fit) : renderEvent(f.t, f.fit)))}
+      {!onMap && !loading && fits.map((f) => (f.kind === 'post' ? renderPost(f.post, f.fit) : renderEvent(f.t, f.fit)))}
 
-      {showMatches && restPosts.map((p) => renderPost(p, null))}
+      {!onMap && showMatches && restPosts.map((p) => renderPost(p, null))}
 
       {challenging && teamId && (
         <ChallengeSheet
@@ -419,7 +439,7 @@ export function GameFeed({
         />
       )}
 
-      {showTournaments && restTournaments.map((t) => renderEvent(t, null))}
+      {!onMap && showTournaments && restTournaments.map((t) => renderEvent(t, null))}
 
       {entering && teamId && (
         <EnterTournamentSheet
@@ -848,6 +868,8 @@ function RingerCard({
 const makeStyles = (theme: ReturnType<typeof useTheme>) =>
   StyleSheet.create({
     wrap: { gap: 12 },
+    // The game-type dropdown and the List | Map switch share a row.
+    feedTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     typeTrigger: {
       alignSelf: 'flex-start',
       flexDirection: 'row',
