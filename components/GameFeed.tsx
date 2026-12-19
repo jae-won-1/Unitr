@@ -27,6 +27,7 @@ import { defaultGenderFilter, useViewerGender } from "@/lib/viewer-gender";
 import { GenderBadge, GenderFilterChips } from "@/components/GenderControls";
 import { bestFit, compareFits, fitBadge, fitDetail, type AvailabilityFit } from "@/lib/availability-match";
 import { useUrlTab } from "@/lib/url-tab";
+import GameMapView from "@/components/GameMapView";
 
 export type { MatchPost, PitchOption, Tournament };
 
@@ -48,6 +49,10 @@ export type { MatchPost, PitchOption, Tournament };
 // in. The named types stay as a way to narrow the search, now from a dropdown
 // rather than a row of pills that ran out of width as categories were added.
 type Tab = "all" | "ringer" | "matches" | "tournaments";
+
+// List or map of the same games (components/GameMapView).
+type FeedView = "list" | "map";
+const FEED_VIEWS: readonly FeedView[] = ["list", "map"];
 
 export const GAME_TYPES: { key: Tab; label: string }[] = [
   { key: "all", label: "All games" },
@@ -455,6 +460,7 @@ export default function GameFeed({ teamId, userId, canAct = false, matchesHeader
 }) {
   // ?games= — so Back from an event page returns to the type you were browsing.
   const [tab, setTab] = useUrlTab<Tab>("games", GAME_TYPES.map((t) => t.key), "all");
+  const [view, setView] = useUrlTab<FeedView>("view", FEED_VIEWS, "list");
   // Shared across every category so narrowing the type keeps the day you're
   // looking at. Fill In's dates come from a separate query inside RingerFeed,
   // which reports them up here so one dial can count all three.
@@ -582,9 +588,22 @@ export default function GameFeed({ teamId, userId, canAct = false, matchesHeader
     );
   }
 
+  const onMap = view === "map";
+
   return (
     <section className="space-y-4">
-      <h3 className="font-bold">Find Matches</h3>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-bold">Find Matches</h3>
+        {/* ?view=map, so Back from a game's page lands on the map again. */}
+        <div className="flex bg-surface border border-border rounded-btn p-1">
+          {FEED_VIEWS.map((v) => (
+            <button key={v} type="button" onClick={() => setView(v)}
+              className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize transition-colors ${view === v ? "bg-accent text-white" : "text-text-secondary"}`}>
+              {v}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <GameTypeSelect value={tab} onChange={setTab} />
 
@@ -596,9 +615,21 @@ export default function GameFeed({ teamId, userId, canAct = false, matchesHeader
           whenever matches are in view, above the type sections. */}
       {showMatches && !postsLoading && matchesHeader}
 
+      {/* Map view: the same filtered matches and events, pinned where they're
+          played (components/GameMapView). Fill In stays a list below it. */}
+      {onMap && (showMatches || showTournaments) && (
+        <GameMapView
+          posts={showMatches ? visiblePosts : []}
+          tournaments={showTournaments ? visibleTournaments : []}
+          renderPost={(p) => renderPost(p, postFit.get(p.id) ?? null)}
+          renderEvent={(t) => renderEvent(t, eventFit.get(t.id) ?? null)}
+          loading={(showMatches && postsLoading) || (showTournaments && tLoading)}
+        />
+      )}
+
       {/* Games near the squad's poll dates, best first and of any type — the
           answer to "does a game that suits us already exist?" before posting. */}
-      {!fitsLoading && fits.length > 0 && (
+      {!onMap && !fitsLoading && fits.length > 0 && (
         <div className="space-y-4">
           <div>
             <SectionLabel>Fits your availability</SectionLabel>
@@ -612,7 +643,7 @@ export default function GameFeed({ teamId, userId, canAct = false, matchesHeader
         </div>
       )}
 
-      {showMatches && (
+      {!onMap && showMatches && (
         postsLoading ? (
           <FeedSpinner />
         ) : matchesEmpty ? (
@@ -634,7 +665,7 @@ export default function GameFeed({ teamId, userId, canAct = false, matchesHeader
         )
       )}
 
-      {showTournaments && (
+      {!onMap && showTournaments && (
         tLoading ? (
           <FeedSpinner />
         ) : tournamentsEmpty ? (
@@ -658,7 +689,7 @@ export default function GameFeed({ teamId, userId, canAct = false, matchesHeader
 
       {/* In All the two team sections vanish when empty, so say once that they
           were empty rather than leaving Fill In looking like the whole feed. */}
-      {nothingAtAll && !postsLoading && !tLoading && (
+      {!onMap && nothingAtAll && !postsLoading && !tLoading && (
         <p className="text-xs text-text-secondary">
           {dateKey ? "No matches or tournaments on this day." : "No open matches or tournaments right now."}
         </p>

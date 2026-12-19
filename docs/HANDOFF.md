@@ -15,6 +15,13 @@ shape, add a line here. Claude Code ports it on `mobile` and removes the line.
   user runs `supabase_card_and_credit_lockdown.sql`, or "Save this card" on the
   phone fails until it does. `/api/payment-intent-method` is now POST.
 
+- **Google Maps (14 Dec)** — web only, nothing has to change on the phone for the merge.
+  `Tournament` gained `pitchId` (additive). New shared, phone-safe `lib/maps.ts`
+  (`directionsUrl`, `fmtDistance`, `distanceKm`) and `lib/game-locations.ts`. A port would
+  be a Directions button on the fixture sheet (`Linking.openURL(directionsUrl(...))`), and
+  later a map via react-native-maps. Its device location would then need the Play
+  data-safety form updated.
+
 ## Latest — 2026-12-17 (evening), Claude Code: event ringers, admin stats/ratings/invites, card revenue
 
 On `mobile`, not pushed, no OTA. **Shared server code changed** — the phone
@@ -67,7 +74,25 @@ needs it deployed (cherry-pick the shared commit onto `main`) and
 - Checks: `tsc` clean on web and `mobile/`; eslint clean on touched files. Not tested
   on a device; no OTA published.
 
-## 2026-12-14, Claude Code: pushed, deployed, OTA cb85261e
+## Earlier — 2026-12-14, Claude Code: Google Maps for games and pitches (pushed 19 Dec)
+
+- Leaflet/OpenStreetMap replaced by the Google Maps JS API (`@googlemaps/js-api-loader`,
+  no React wrapper). Home → Find Matches has a List | Map switch (`?view=map`). Book a Pitch
+  and `/pitches` use the new map. Every map screen has Use my location / a postcode box,
+  lists sort nearest first, and pitch cards, map cards and the Calendar fixture sheet have
+  Directions. Design in CLAUDE.md → Maps (web). Setup in `docs/GOOGLE_MAPS.md`.
+- Book a Pitch's map pin used to open payment for the first free hour on tap. It now opens
+  the pitch's card, with its hours, under the map.
+- Privacy policy updated: Google Maps replaces OpenStreetMap, plus a location paragraph.
+  `LEGAL.updated` is now 14 Dec.
+- The user set the key + Map ID in Vercel on 19 Dec (`docs/GOOGLE_MAPS.md`), before this
+  push. Without them the maps show "not switched on", `/pitches` opens on List, and
+  Directions still works (it needs no key).
+- Checked: `tsc`, lint (no new warnings), `npm run build`, and `/pitches` rendered in
+  Playwright without a key (fallback panel, no page errors). **Not checked with a real key**:
+  pins, geocoding, Use my location, and the Home map with live games.
+
+## Earlier — 2026-12-14, Claude Code: pushed, deployed, OTA cb85261e
 
 `main` a844223 pushed (live site serves `/api/availability/alerts`, checked: 401 unsigned).
 `mobile` 965d69a pushed — the phone port of both features (feed fit block, Post a Match

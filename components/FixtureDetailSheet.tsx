@@ -8,6 +8,7 @@ import { authedPost } from "@/lib/authed-fetch";
 import { loadResultScorers, OUTCOME_TEXT, type FixtureResult, type ResultScorer } from "@/lib/match-results";
 import AvailabilityButtons from "@/components/AvailabilityButtons";
 import TournamentFixtureList from "@/components/TournamentFixtureList";
+import DirectionsLink from "@/components/maps/DirectionsLink";
 import { takeDownPost } from "@/lib/take-down-post";
 
 // What opens when you tap anything on the Calendar. Basic detail for everyone;
@@ -244,6 +245,12 @@ export default function FixtureDetailSheet({ entry, isCaptain, team, viewerId, v
               </div>
             ))}
           </div>
+
+          {/* Matchday is when you need it: Google Maps directions to the pitch,
+              which opens the Maps app on a phone. Only ahead of kickoff. */}
+          {entry.isUpcoming && (entry.address || entry.pitch) && (
+            <DirectionsLink address={entry.address} name={entry.pitch} variant="block" />
+          )}
 
           {entry.result && (
             <ResultBlock

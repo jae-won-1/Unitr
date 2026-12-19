@@ -45,8 +45,15 @@ export default function PrivacyPage() {
       ]} />
       <p>
         We do not use advertising, we do not sell your information, and we do not track you
-        across other apps or websites. The apps do not collect your location or contacts, and see
-        your photos only when you pick one to attach.
+        across other apps or websites. The apps do not collect your contacts, and see your photos
+        only when you pick one to attach.
+      </p>
+      <p>
+        <strong>Your location.</strong> On the website&rsquo;s maps you can press &ldquo;Use my
+        location&rdquo; to find games and pitches near you. Your browser asks your permission
+        first. The location stays in your browser for that visit, to centre the map and measure
+        distances. We never send it to our servers and never store it. Typing a postcode or area
+        instead sends that text to Google to find it on the map.
       </p>
 
       <H2>Why we use it</H2>
@@ -69,8 +76,10 @@ export default function PrivacyPage() {
         <><strong>Vercel</strong> — hosts the website and the servers the apps talk to.</>,
         <><strong>Expo</strong> — delivers updates to the mobile app.</>,
         <><strong>Google</strong> — only if you choose to sign in with Google.</>,
-        <><strong>OpenStreetMap</strong> — map tiles on the website&rsquo;s pitch map, which
-          receives your IP address when the map loads.</>,
+        <><strong>Google Maps</strong> — the website&rsquo;s maps of games and pitches. When a
+          map loads, Google receives your IP address and the area the map shows, plus any postcode
+          or area you search for. Pressing Directions opens Google Maps itself, under
+          Google&rsquo;s own privacy policy.</>,
       ]} />
       <p>
         Within Uniter, your profile is visible to other users, your team&rsquo;s money and chat to

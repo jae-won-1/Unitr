@@ -58,7 +58,7 @@ One repository, checked out twice with `git worktree`:
 ## Development and validation
 
 - Stack: Next.js 14 App Router, React 18, strict TypeScript, Tailwind 3, Supabase
-  Auth/Postgres, Stripe and Leaflet. Use npm and the existing `package-lock.json`.
+  Auth/Postgres, Stripe and Google Maps (`docs/GOOGLE_MAPS.md`). Use npm and the existing `package-lock.json`.
 - On this Windows PowerShell setup use `npm.cmd` and `npx.cmd`; the `.ps1` shims
   are blocked. Do not change execution policy to work around this.
 - Start: `npm.cmd run dev`. Type check:

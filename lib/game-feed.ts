@@ -59,6 +59,8 @@ export type Tournament = {
   // 'tournament' | 'league' | 'match' — this tab carries all multi-team events.
   matchType: string;
   pitchName: string;
+  /** The listed pitch, if the event names one — its stored position puts it on the map. */
+  pitchId: string | null;
   /** The pitch's address, when the event names a pitch — for location matching. */
   pitchAddress: string | null;
   matchDate: string;
@@ -217,6 +219,7 @@ export function useOpenTournaments(teamId: string | null) {
           title: m.title,
           matchType: m.match_type ?? "tournament",
           pitchName: m.pitch_name,
+          pitchId: (m.pitch_id as string | null) ?? null,
           // A venue's pitch has an address; Uniter's own events type theirs in.
           pitchAddress: (m.pitch_id && addressByPitch.get(m.pitch_id as string)) || m.venue_address || null,
           matchDate: m.match_date,
