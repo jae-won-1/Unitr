@@ -5,7 +5,7 @@ admins: team discovery, matches, tournaments, availability, pitch bookings,
 team chat and payments.
 
 Built with Next.js 14 App Router, React 18, TypeScript, Tailwind CSS, Supabase,
-Stripe and Leaflet. Product behaviour and the longer-term vision are documented
+Stripe and Google Maps. Product behaviour and the longer-term vision are documented
 in [CLAUDE.md](CLAUDE.md).
 
 ## Local development

@@ -10,7 +10,7 @@ export const LEGAL = {
   /** Where privacy requests, deletion requests and complaints go. */
   contactEmail: "unitrteam@gmail.com",
   /** Shown at the top of both pages; change it whenever either changes. */
-  updated: "10 November 2026",
+  updated: "14 December 2026",
   /** Youngest age that may hold an account. Sign-up offers no age group below it
    *  (lib/profile-options.ts AGE_GROUPS), and the Play target audience is 18+. */
   minimumAge: 18,

@@ -89,6 +89,24 @@ should get only an admin hub on the phone. Done on `mobile`, not pushed, no OTA.
   paid by team card (every entry since 2 Dec) count as £0. Card entries are in
   `team_finance_entries` (server-only), so the fix needs a server route.
 
+## Earlier — 2026-12-14, Claude Code: Google Maps for games and pitches (pushed 19 Dec)
+
+- Leaflet/OpenStreetMap replaced by the Google Maps JS API (`@googlemaps/js-api-loader`,
+  no React wrapper). Home → Find Matches has a List | Map switch (`?view=map`). Book a Pitch
+  and `/pitches` use the new map. Every map screen has Use my location / a postcode box,
+  lists sort nearest first, and pitch cards, map cards and the Calendar fixture sheet have
+  Directions. Design in CLAUDE.md → Maps (web). Setup in `docs/GOOGLE_MAPS.md`.
+- Book a Pitch's map pin used to open payment for the first free hour on tap. It now opens
+  the pitch's card, with its hours, under the map.
+- Privacy policy updated: Google Maps replaces OpenStreetMap, plus a location paragraph.
+  `LEGAL.updated` is now 14 Dec.
+- The user set the key + Map ID in Vercel on 19 Dec (`docs/GOOGLE_MAPS.md`), before this
+  push. Without them the maps show "not switched on", `/pitches` opens on List, and
+  Directions still works (it needs no key).
+- Checked: `tsc`, lint (no new warnings), `npm run build`, and `/pitches` rendered in
+  Playwright without a key (fallback panel, no page errors). **Not checked with a real key**:
+  pins, geocoding, Use my location, and the Home map with live games.
+
 ## Earlier — 2026-12-14, Claude Code: pushed, deployed, OTA cb85261e
 
 `main` a844223 pushed (live site serves `/api/availability/alerts`, checked: 401 unsigned).
@@ -703,7 +721,6 @@ page's Enter, and the one-time question. One shared change came with it —
 move onto a fresh answer without the reload the web does. Phone checked with
 `tsc`, `expo lint` and an iOS `expo export`; **not yet tried on a device.**
 
-
 The next event is a women's tournament; until now everything was implicitly
 men's. Decisions (user, 7 Oct): `profiles.gender` is male / female / prefer
 not to say; teams and games are **male or female only** — mixed will be the
@@ -1294,7 +1311,6 @@ still work).
 - **Next 14.2.5** has known CVEs. There is no `middleware.ts`, so CVE-2025-29927
   has nothing to bypass here. A patch bump within 14.2 is low-risk.
 - **No rate limiting** on any API route.
-
 
 ## Previous completed work — 2026-09-12, Claude Code
 

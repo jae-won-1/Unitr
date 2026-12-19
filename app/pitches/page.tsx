@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useMemo, Suspense } from "react";
-import dynamic from "next/dynamic";
 import { useSearchParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
@@ -9,21 +8,19 @@ import { pitchFormatFor } from "@/lib/formations";
 import { loadLedTeam } from "@/lib/team-leadership";
 import { UNITER_FEE_ENABLED, UNITER_FEE_LABEL, UNITER_FEE_RATE } from "@/lib/uniter-fee";
 import { backLinkClick } from "@/lib/back-navigation";
-import "leaflet/dist/leaflet.css";
-
-// Leaflet must be client-only — no SSR
-const PitchMap = dynamic(() => import("@/components/PitchMap"), { ssr: false, loading: () => (
-  <div className="mx-4 rounded-2xl bg-surface-2 border border-border flex items-center justify-center" style={{ height: 900 }}>
-    <div className="w-5 h-5 rounded-full border-2 border-accent border-t-transparent animate-spin" />
-  </div>
-) });
+import PitchMap, { usePitchCoords } from "@/components/PitchMap";
+import LocationBar from "@/components/maps/LocationBar";
+import DirectionsLink from "@/components/maps/DirectionsLink";
+import { useMapOrigin } from "@/lib/map-origin";
+import { MAPS_CONFIGURED } from "@/lib/google-maps";
+import { distanceFrom, fmtDistance } from "@/lib/maps";
 
 type Pitch = {
   id: string;
   name: string;
   address: string;
-  lat?: number | null;
-  lng?: number | null;
+  lat?: number | string | null;
+  lng?: number | string | null;
   price_per_hour: number;
   formats: string[];
   surfaces: string[];
@@ -551,7 +548,8 @@ function PitchesContent() {
 
   const [pitches, setPitches] = useState<Pitch[]>([]);
   const [loading, setLoading] = useState(true);
-  const [view, setView] = useState<"map" | "list">("map");
+  // Opens on the map once Google Maps is configured; until then the list is the page.
+  const [view, setView] = useState<"map" | "list">(MAPS_CONFIGURED ? "map" : "list");
   const [selectedPitch, setSelectedPitch] = useState<Pitch | null>(null);
   const [showBooking, setShowBooking] = useState(false);
   const [bookedInfo, setBookedInfo] = useState<{ date: string; time: string } | null>(null);
@@ -567,6 +565,7 @@ function PitchesContent() {
   const [checkingSlots, setCheckingSlots] = useState(false);
   const [detailPitch, setDetailPitch] = useState<Pitch | null>(null);
   const [squadCount, setSquadCount] = useState<number | null>(null);
+  const { origin, setOrigin, locate, locating } = useMapOrigin();
 
   // Fetch pitches from DB — only real registered pitches (exclude seeded dummy data)
   useEffect(() => {
@@ -666,6 +665,11 @@ function PitchesContent() {
 
   const formats = ["All", "5-a-side", "7-a-side", "8-a-side", "11-a-side"];
   const filteredPitches = filterFormat === "All" ? pitches : pitches.filter((p) => p.formats.includes(filterFormat));
+  // Nearest first once a location is set (lib/map-origin.ts).
+  const coords = usePitchCoords(pitches);
+  const shownPitches = origin
+    ? [...filteredPitches].sort((a, b) => distanceFrom(origin.position, coords.get(a.id)) - distanceFrom(origin.position, coords.get(b.id)))
+    : filteredPitches;
 
   const isAffordable = (pitch: Pitch) =>
     paymentMode !== "credit" || teamCredits === null || pitch.price_per_hour <= teamCredits;
@@ -777,6 +781,10 @@ function PitchesContent() {
         </div>
       )}
 
+      <div className="mx-4 mb-3">
+        <LocationBar origin={origin} setOrigin={setOrigin} locate={locate} locating={locating} />
+      </div>
+
       {loading ? (
         <div className="flex items-center justify-center py-16">
           <div className="w-6 h-6 rounded-full border-2 border-accent border-t-transparent animate-spin" />
@@ -788,9 +796,10 @@ function PitchesContent() {
             <div className="px-4 mb-4">
               <PitchMap
                 pitches={pitches}
+                coords={coords}
                 pickedPitches={pickedPitches}
-                onSelect={handleMapSelect}
-                selectMode={selectMode}
+                onSelect={(id) => { const p = pitches.find((x) => x.id === id); if (p) handleMapSelect(p); }}
+                origin={origin?.position ?? null}
                 unaffordableIds={selectMode ? new Set(pitches.filter(p => !isAffordable(p) || !isEnoughPlayers(p)).map(p => p.id)) : new Set()}
               />
             </div>
@@ -811,9 +820,11 @@ function PitchesContent() {
           {/* LIST VIEW */}
           {view === "list" && (
             <div className="flex flex-col gap-4 px-4">
-              {filteredPitches.map((pitch) => {
+              {shownPitches.map((pitch) => {
                 const pickIndex = pickedPitches.findIndex((p) => p.id === pitch.id);
                 const isPicked = pickIndex !== -1;
+                const at = coords.get(pitch.id);
+                const distance = origin && at ? fmtDistance(distanceFrom(origin.position, at)) : null;
 
                 return (
                   <div key={pitch.id} className={`bg-surface-2 border rounded-2xl overflow-hidden relative transition-all ${isPicked ? "border-accent/60" : "border-border"}`}>
@@ -843,7 +854,11 @@ function PitchesContent() {
                       </div>
                       <div className="flex items-center gap-1 text-xs text-text-secondary mb-2">
                         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-                        {pitch.address}
+                        <span className="min-w-0 truncate">{pitch.address}</span>
+                        {distance && <span className="flex-shrink-0 font-semibold text-accent-ink">· {distance}</span>}
+                      </div>
+                      <div className="mb-2">
+                        <DirectionsLink coords={at} address={pitch.address} name={pitch.name} />
                       </div>
                       <div className="flex items-center gap-2 mb-2 flex-wrap">
                         <Stars rating={pitch.rating} />

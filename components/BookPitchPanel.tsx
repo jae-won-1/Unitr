@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useMemo, type ReactNode } from "react";
-import dynamic from "next/dynamic";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { supabase } from "@/lib/supabase";
 import { loadOwnCard } from "@/lib/own-card";
@@ -14,21 +13,18 @@ import { authedPost } from "@/lib/authed-fetch";
 import { cardLabel, failed, loadDashboard } from "@/lib/team-finance";
 import { feeOn, UNITER_FEE_ENABLED, UNITER_FEE_LABEL, UNITER_FEE_RATE } from "@/lib/uniter-fee";
 import { confirmCardPayment } from "@/lib/confirm-payment";
-import "leaflet/dist/leaflet.css";
-
-// Leaflet must be client-only — no SSR
-const PitchMap = dynamic(() => import("@/components/PitchMap"), { ssr: false, loading: () => (
-  <div className="mx-4 rounded-2xl bg-surface-2 border border-border flex items-center justify-center" style={{ height: 900 }}>
-    <div className="w-5 h-5 rounded-full border-2 border-accent border-t-transparent animate-spin" />
-  </div>
-) });
+import PitchMap, { usePitchCoords } from "@/components/PitchMap";
+import LocationBar from "@/components/maps/LocationBar";
+import DirectionsLink from "@/components/maps/DirectionsLink";
+import { useMapOrigin } from "@/lib/map-origin";
+import { distanceFrom, fmtDistance } from "@/lib/maps";
 
 type Pitch = {
   id: string;
   name: string;
   address: string;
-  lat?: number | null;
-  lng?: number | null;
+  lat?: number | string | null;
+  lng?: number | string | null;
   price_per_hour: number;
   formats: string[];
   surfaces: string[];
@@ -314,6 +310,10 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
   const [pitches, setPitches] = useState<Pitch[]>([]);
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<"list" | "map">("list");
+  // The pin tapped on the map — its card opens under the map.
+  const [mapPitchId, setMapPitchId] = useState<string | null>(null);
+  // Where to measure from: the device, or a place typed (lib/map-origin.ts).
+  const { origin, setOrigin, locate, locating } = useMapOrigin();
   const [bookerName, setBookerName] = useState<string>("");
   // The captain's team — needed to auto-post the booking as a secured match.
   // Present only when the user runs a team (captain or co-captain), so it
@@ -419,6 +419,19 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
       return true;
     });
   }, [pitches, filterSize, filterLocation, filterHour, slotMap, checkingSlots]);
+
+  // Positions for the map and for "nearest first" — stored, or geocoded.
+  const coords = usePitchCoords(pitches);
+  const shownPitches = useMemo(() => {
+    if (!origin) return filteredPitches;
+    const from = origin.position;
+    return [...filteredPitches].sort((a, b) => distanceFrom(from, coords.get(a.id)) - distanceFrom(from, coords.get(b.id)));
+  }, [filteredPitches, origin, coords]);
+  const distanceLabel = (pitchId: string) => {
+    const at = coords.get(pitchId);
+    return origin && at ? fmtDistance(distanceFrom(origin.position, at)) : null;
+  };
+  const mapPitch = shownPitches.find((p) => p.id === mapPitchId) ?? null;
 
   const clearFilters = () => {
     setFilterTime(""); setFilterSize("All"); setFilterLocation("");
@@ -546,9 +559,13 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
         )}
       </div>
 
+      <div className="mx-4 mb-3">
+        <LocationBar origin={origin} setOrigin={setOrigin} locate={locate} locating={locating} />
+      </div>
+
       <div className="px-4 mb-3 flex items-center justify-between">
         <p className="text-xs text-text-secondary">
-          {anyFilter ? `${filteredPitches.length} match${filteredPitches.length !== 1 ? "es" : ""}` : "Pitches near you"}
+          {anyFilter ? `${filteredPitches.length} match${filteredPitches.length !== 1 ? "es" : ""}` : origin ? "Nearest first" : "All pitches"}
         </p>
         <p className="text-[11px] text-accent-ink font-medium">{fmtDate(filterDate)}{filterTime ? ` · ${filterHour}` : ""}</p>
       </div>
@@ -563,29 +580,32 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
         <div className="flex items-center justify-center py-16">
           <div className="w-6 h-6 rounded-full border-2 border-accent border-t-transparent animate-spin" />
         </div>
-      ) : view === "map" ? (
-        <div className="px-4 mb-4">
-          <PitchMap
-            pitches={filteredPitches}
-            pickedPitches={[]}
-            onSelect={(p) => {
-              const free = (slotMap[p.id] ?? []).find((s) => s.status === "available");
-              if (!free) return;
-              const time = filterHour && isAvailableAt(p.id, filterHour) ? filterHour : free.time;
-              if (onSelectSlot) onSelectSlot(p.id, filterDate, time);
-              else setPendingSlot({ pitch: p, date: filterDate, time });
-            }}
-            selectMode={false}
-          />
-        </div>
       ) : (
+        <>
+        {/* Map view: the pins, then the tapped pitch's own card — the same card
+            as the list, so its free hours book exactly the same way. */}
+        {view === "map" && (
+          <div className="px-4 mb-4 space-y-2">
+            <PitchMap
+              pitches={shownPitches}
+              coords={coords}
+              selectedId={mapPitch?.id ?? null}
+              onSelect={setMapPitchId}
+              origin={origin?.position ?? null}
+            />
+            {!mapPitch && shownPitches.length > 0 && (
+              <p className="text-[11px] text-text-secondary text-center">Tap a pitch to see its free times.</p>
+            )}
+          </div>
+        )}
         <div className="flex flex-col gap-4 px-4">
-          {filteredPitches.length === 0 ? (
+          {shownPitches.length === 0 ? (
             <div className="bg-surface border border-border shadow-card rounded-card px-4 py-10 text-center">
               <p className="text-sm text-text-secondary">No pitches match your filters.</p>
               <button onClick={clearFilters} className="text-xs text-accent-ink font-medium mt-2">Clear filters</button>
             </div>
-          ) : filteredPitches.map((pitch) => {
+          ) : (view === "list" ? shownPitches : mapPitch ? [mapPitch] : []).map((pitch) => {
+            const distance = distanceLabel(pitch.id);
             const slots = slotMap[pitch.id];
             // Only what can still be booked: taken and already-started hours aren't shown at all.
             const open = (slots ?? []).filter((s) =>
@@ -614,7 +634,11 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
                   </div>
                   <div className="flex items-center gap-1 text-xs text-text-secondary mb-2">
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-                    {pitch.address}
+                    <span className="min-w-0 truncate">{pitch.address}</span>
+                    {distance && <span className="flex-shrink-0 font-semibold text-accent-ink">· {distance}</span>}
+                  </div>
+                  <div className="mb-2">
+                    <DirectionsLink coords={coords.get(pitch.id)} address={pitch.address} name={pitch.name} />
                   </div>
                   <div className="flex items-center gap-2 mb-3 flex-wrap">
                     <Stars rating={pitch.rating} />
@@ -659,6 +683,7 @@ export default function BookPitchPanel({ initialDate, initialTime, autoPost, onD
             );
           })}
         </div>
+        </>
       )}
 
       {/* Confirm & pay */}
