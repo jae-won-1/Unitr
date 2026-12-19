@@ -32,12 +32,17 @@ import { EnterTournamentSheet } from '~/components/enter-tournament-sheet';
 import { goBack } from '~/go-back';
 import { AdminEventTools } from '~/components/admin-event-tools';
 import { EventRingerPanel } from '~/components/event-ringer-panel';
+import { DirectionsButton } from '~/components/directions-button';
+import { coordsOf, type LatLng } from '@/lib/maps';
 
 type Event = {
   id: string;
   title: string;
   match_type: string;
+  /** The listed pitch, if the event names one; Uniter's own events type an address instead. */
+  pitch_id: string | null;
   pitch_name: string;
+  venue_address?: string | null;
   match_date: string;
   start_time: string;
   end_time: string;
@@ -79,7 +84,7 @@ function finishOf(start: string | null, minutes: number | null | undefined): str
 }
 
 const BASE_COLS =
-  'id, title, match_type, pitch_name, match_date, start_time, end_time, format, skill_level, max_teams, price_per_team_pence, status, organiser_team_id, organiser_team_name';
+  'id, title, match_type, pitch_id, pitch_name, match_date, start_time, end_time, format, skill_level, max_teams, price_per_team_pence, status, organiser_team_id, organiser_team_name';
 const FIXTURE_COLS =
   'id, slot_index, scheduled_time, home_team_id, home_team_name, away_team_id, away_team_name, referee_name, referee_team_name, home_score, away_score, status';
 
@@ -101,17 +106,18 @@ export default function TournamentPage() {
   const [discount, setDiscount] = useState(0);
   const [entering, setEntering] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [place, setPlace] = useState<{ address: string | null; coords: LatLng | null }>({ address: null, coords: null });
 
   const load = useCallback(async () => {
     if (!id) return;
     let { data: om, error } = await supabase
       .from('open_matches')
-      .select(`${BASE_COLS}, organiser_admin_id, organiser_admin_name, gender_category`)
+      .select(`${BASE_COLS}, organiser_admin_id, organiser_admin_name, venue_address, gender_category`)
       .eq('id', id)
       .maybeSingle();
     if (error?.code === '42703') {
       const { data: legacy } = await supabase.from('open_matches').select(BASE_COLS).eq('id', id).maybeSingle();
-      om = legacy ? { ...legacy, organiser_admin_id: null, organiser_admin_name: null, gender_category: null } : null;
+      om = legacy ? { ...legacy, organiser_admin_id: null, organiser_admin_name: null, venue_address: null, gender_category: null } : null;
     }
     if (!om) {
       setEvent(null);
@@ -119,6 +125,15 @@ export default function TournamentPage() {
       return;
     }
     setEvent(om as Event);
+    // Where it is, for Directions: the pitch's own address and position, else
+    // the address Uniter typed (the web feed's rule, lib/game-feed.ts).
+    const pitchId = (om as Event).pitch_id;
+    if (pitchId) {
+      const { data: p } = await supabase.from('pitches').select('address, lat, lng').eq('id', pitchId).maybeSingle();
+      setPlace({ address: (p?.address as string | null) ?? (om as Event).venue_address ?? null, coords: coordsOf(p) });
+    } else {
+      setPlace({ address: (om as Event).venue_address ?? null, coords: null });
+    }
     if ((om as Event).status === 'cancelled') {
       const { data: down } = await supabase.from('open_matches').select('taken_down_reason').eq('id', id).maybeSingle();
       setDownReason((down?.taken_down_reason as string | null) ?? null);
@@ -206,8 +221,9 @@ export default function TournamentPage() {
     title: event.title,
     matchType: event.match_type,
     pitchName: event.pitch_name,
+    pitchId: event.pitch_id ?? null,
     // Only the feed reads it, for availability matching; the enter sheet does not.
-    pitchAddress: null,
+    pitchAddress: place.address,
     matchDate: event.match_date,
     startTime: event.start_time,
     format: event.format,
@@ -264,7 +280,10 @@ export default function TournamentPage() {
 
       <View style={styles.card}>
         <Fact icon="time-outline" text={`${fmtKickoff(event.match_date, event.start_time)}${event.end_time ? ` – ${event.end_time}` : ''}`} styles={styles} theme={theme} />
-        <Fact icon="location-outline" text={event.pitch_name} styles={styles} theme={theme} />
+        <Fact icon="location-outline" text={place.address && place.address !== event.pitch_name ? `${event.pitch_name} · ${place.address}` : event.pitch_name} styles={styles} theme={theme} />
+        {event.status !== 'cancelled' && !started && (
+          <DirectionsButton coords={place.coords} address={place.address} name={event.pitch_name} />
+        )}
         {!!event.format && <Fact icon="football-outline" text={`${event.format}${event.skill_level ? ` · ${event.skill_level}` : ''}`} styles={styles} theme={theme} />}
         <Fact
           icon="people-outline"

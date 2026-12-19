@@ -38,6 +38,7 @@ import { kindTints } from '~/kind-style';
 import { useIsDark, useTheme } from '~/use-theme';
 import { AvailabilityButtons } from '~/components/availability-buttons';
 import { isOn } from '@/lib/launch-scope';
+import { DirectionsButton } from '~/components/directions-button';
 
 const money = (pence: number) => `£${(pence / 100).toFixed(2).replace(/\.00$/, '')}`;
 
@@ -126,6 +127,14 @@ export function FixtureDetailSheet({
                 </Fact>
               )}
             </View>
+
+            {/* Matchday is when you need it — Google Maps directions to the
+                pitch, the web's FixtureDetailSheet rule: upcoming only. */}
+            {entry.isUpcoming && (entry.address || entry.pitch) && (
+              <View style={{ marginTop: 12 }}>
+                <DirectionsButton address={entry.address} name={entry.pitch} variant="block" />
+              </View>
+            )}
 
             {entry.result && (
               <View style={styles.resultBox}>

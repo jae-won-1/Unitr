@@ -66,6 +66,7 @@ import {
 import { defaultGenderFilter, useViewerGender } from '@/lib/viewer-gender';
 import { GenderBadge, GenderFilterChips } from '~/components/gender-controls';
 import { isOn } from '@/lib/launch-scope';
+import { DirectionsButton } from '~/components/directions-button';
 
 type Tab = 'all' | 'matches' | 'tournaments' | 'ringer';
 
@@ -616,6 +617,9 @@ function MatchCard({
               ? post.pitchOptions[0].name
               : `${post.pitchOptions.length} pitch options`}
           </Text>
+          <View style={styles.metaPush} />
+          {/* To the first option — the poster's preferred pitch (lib/game-locations.ts). */}
+          <DirectionsButton address={post.pitchOptions[0].address} name={post.pitchOptions[0].name} />
         </View>
       )}
 
@@ -707,6 +711,8 @@ function TournamentCard({
       <View style={styles.metaRow}>
         <Ionicons name="location-outline" size={14} color={theme.textSecondary} />
         <Text style={styles.metaText} numberOfLines={1}>{t.pitchName}</Text>
+        <View style={styles.metaPush} />
+        <DirectionsButton address={t.pitchAddress} name={t.pitchName} />
       </View>
       <View style={styles.metaRow}>
         <Ionicons name="people-outline" size={14} color={theme.textSecondary} />
@@ -916,6 +922,8 @@ const makeStyles = (theme: ReturnType<typeof useTheme>) =>
     cardSub: { color: theme.textSecondary, fontFamily: fonts.regular, fontSize: 13, marginTop: 1 },
     metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
     metaText: { color: theme.textSecondary, fontFamily: fonts.medium, fontSize: 13, flexShrink: 1 },
+    // Pushes a trailing control (Directions) to the row's right edge.
+    metaPush: { flex: 1 },
     description: {
       color: theme.textSecondary,
       fontFamily: fonts.regular,
